@@ -59,6 +59,7 @@ void UCT_DialogueSubsystem::Advance()
 
 	if (Session.bAwaitingClose)
 	{
+		CloseDialogue();
 		return;
 	}
 
@@ -85,7 +86,7 @@ void UCT_DialogueSubsystem::CloseDialogue()
 	{
 		return;
 	}
-	
+
 	EndDialogue();
 }
 
