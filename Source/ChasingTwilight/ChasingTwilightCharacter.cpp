@@ -148,8 +148,7 @@ void AChasingTwilightCharacter::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 
-	UE_LOG(LogTemp, Warning, TEXT("Tick"));
-
+	
 	UCT_TimeSubsystem* TimeSubsystem =
 		GetGameInstance()->GetSubsystem<UCT_TimeSubsystem>();
 

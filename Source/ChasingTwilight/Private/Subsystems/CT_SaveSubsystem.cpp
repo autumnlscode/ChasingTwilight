@@ -38,7 +38,7 @@ void UCT_SaveSubsystem::Deinitialize()
 {
 	if (TimeSubsystem)
 	{
-		TimeSubsystem->OnTimeUpdated.RemoveAll(this);
+		TimeSubsystem->OnTimeUpdatedNative.RemoveAll(this);
 	}
 	if (FlagSubsystem)
 	{

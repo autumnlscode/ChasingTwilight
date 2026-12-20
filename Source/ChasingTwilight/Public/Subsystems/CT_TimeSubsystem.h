@@ -66,6 +66,8 @@ public:
     UFUNCTION(BlueprintPure, Category = "CT|Time")
     ECT_TimeBlocks GetTimeBlock() const { return CachedTimeBlock; }
 
+  
+
     // Scheduler subscribes to this
     UPROPERTY(BlueprintAssignable, Category = "CT|Time")
     FCT_OnTimeUpdated OnTimeUpdated;
@@ -112,8 +114,11 @@ public:
     float GetSecondsPerGameMinute() const;
 
     //Ambient Time
-    UPROPERTY(EditAnywhere, Category = "CT|Time")
-    float MetersPerMinute = 1.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CT|Time|Ambient")
+    float MetersPerMinute = 25.f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CT|Time|Ambient")
+    float SecondsPerGameMinute = 2.f;
 
     float DistanceAccumulator = 0.f;
     
@@ -148,7 +153,6 @@ private:
 
     bool bClockPaused = false;
 
-    float SecondsPerGameMinute = 2.0f;
 
     float AccumulatedSeconds = 0.0f;
 

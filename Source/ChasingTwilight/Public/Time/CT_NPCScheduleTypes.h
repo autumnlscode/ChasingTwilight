@@ -24,7 +24,7 @@ struct FCT_NPCScheduleEntry
 };
 
 USTRUCT(BlueprintType)
-struct FCT_NPCSchedule
+struct FCT_NPCSchedulev1
 {
 	GENERATED_BODY()
 

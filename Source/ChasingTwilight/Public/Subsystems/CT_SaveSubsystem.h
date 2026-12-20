@@ -73,6 +73,7 @@ private:
 
 	void ApplyLoadedPlayerState(APawn* Pawn);
 	void HandleTimeUpdated(int32 NewDay, int32 NewMinutes, ECT_TimeBlocks NewBlock);
+	UFUNCTION()
 	void HandleFlagChanged(FGameplayTag Flag, bool bIsSet);
 	void HandleDiscoveryAdded(const FCTDiscoveryRecord& Record);
 
