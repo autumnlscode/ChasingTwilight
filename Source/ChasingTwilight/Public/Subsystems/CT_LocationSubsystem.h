@@ -22,6 +22,7 @@ public:
     void RegisterLocation(UCT_LocationComponent* Location);
     void UnregisterLocation(UCT_LocationComponent* Location);
 
+    UFUNCTION(BlueprintPure, Category = "CT|Location")
     UCT_LocationComponent* FindLocation(
         const FGameplayTag& LocationTag) const;
 

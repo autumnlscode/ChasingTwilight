@@ -154,10 +154,6 @@ void UCT_InteractionSubsystem::UpdateFocusedInteraction()
     bCanInteract = false;
     CurrentInteractionPrompt = FText::GetEmpty();
 
-    UE_LOG(LogTemp, Warning,
-        TEXT("Prompt after clear: '%s'"),
-        *CurrentInteractionPrompt.ToString());
-
     CurrentInteractionPriority = 0;
 
     if (FocusedInteraction)

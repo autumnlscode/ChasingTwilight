@@ -175,15 +175,6 @@ float UCT_TimeSubsystem::GetSecondsPerGameMinute() const
 //Ambient Time
 void UCT_TimeSubsystem::AddTravelDistance(float DistanceMeters)
 {
-	UE_LOG(LogTemp, Warning,
-		TEXT("Clock Running = %d"),
-		IsClockRunning());
-	UE_LOG(LogTemp, Warning,
-		TEXT("Distance: %.2f  Accumulator: %.2f  Threshold: %.2f"),
-		DistanceMeters,
-		DistanceAccumulator,
-		MetersPerMinute);
-
 	if (!IsClockRunning())
 	{
 		return;
@@ -196,14 +187,8 @@ void UCT_TimeSubsystem::AddTravelDistance(float DistanceMeters)
 
 	DistanceAccumulator += DistanceMeters;
 
-	UE_LOG(LogTemp, Warning,
-		TEXT("Accumulator = %f"),
-		DistanceAccumulator);
-
-	while (DistanceAccumulator >= MetersPerMinute)
+		while (DistanceAccumulator >= MetersPerMinute)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Minute Advanced!"));
-
 		DistanceAccumulator -= MetersPerMinute;
 		AdvanceMinutes(1);
 	}

@@ -178,8 +178,6 @@ void AChasingTwilightCharacter::Tick(float DeltaTime)
 
 	TimeSubsystem->AddTravelDistance(DistanceCM / 100.f);
 
-	UE_LOG(LogTemp, Warning,
-		TEXT("Distance This Frame: %.2f m"),
-		DistanceCM / 100.f);
+	
 }
 
