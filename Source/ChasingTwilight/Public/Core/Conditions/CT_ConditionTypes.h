@@ -4,9 +4,9 @@
 #include "GameplayTagContainer.h"
 #include "CT_ConditionTypes.generated.h"
 
-// Forward declare instead of including TimeSubsystem here.
-// We only need the enum type name to compile the struct layout.
+
 enum class ECT_TimeBlocks : uint8;
+class UCT_QuestDataAsset;
 
 UENUM(BlueprintType)
 enum class ECT_ConditionGroupLogic : uint8
@@ -67,6 +67,12 @@ struct FCT_Condition
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CT|Condition")
 	FName QuestId = NAME_None;
+
+	// Preferred quest reference for quest-related conditions.
+	// When assigned, this takes precedence over the legacy QuestId.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite,
+		Category = "CT|Condition")
+	TObjectPtr<UCT_QuestDataAsset> QuestAsset = nullptr;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CT|Condition")
 	FString DebugNote;

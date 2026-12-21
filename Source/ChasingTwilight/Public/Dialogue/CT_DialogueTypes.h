@@ -6,6 +6,8 @@
 #include "CT_DialogueTypes.generated.h"
 
 class UCT_DialogueDataAsset;
+class UCT_QuestDataAsset;
+
 
 UENUM(BlueprintType)
 enum class ECT_DialogueSideEffectType : uint8
@@ -33,6 +35,16 @@ struct FCT_DialogueSideEffect
 	// Used by StartQuest.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CT|Dialogue")
 	FName QuestId = NAME_None;
+
+
+	// Preferred quest reference for StartQuest.
+	// The runtime will resolve this asset's QuestId.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite,
+		Category = "CT|Dialogue",
+		meta = (EditCondition = "Type == ECT_DialogueSideEffectType::StartQuest",
+			EditConditionHides))
+	TObjectPtr<UCT_QuestDataAsset> QuestAsset = nullptr;
+
 };
 
 USTRUCT(BlueprintType)

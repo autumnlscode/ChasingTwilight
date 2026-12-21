@@ -15,6 +15,10 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
     ECT_QuestStatus, NewStatus
 );
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(
+    FCT_OnLoopQuestsReset
+);
+
 UCLASS(Blueprintable)
 class CHASINGTWILIGHT_API UCT_QuestSubsystem
     : public UGameInstanceSubsystem
@@ -23,9 +27,17 @@ class CHASINGTWILIGHT_API UCT_QuestSubsystem
 
 public:
 
+    virtual void Initialize(
+        FSubsystemCollectionBase& Collection
+    ) override;
+
     // Register an authored quest definition.
     UFUNCTION(BlueprintCallable, Category = "CT|Quest")
     bool RegisterQuest(UCT_QuestDataAsset* QuestAsset);
+
+
+    UFUNCTION(BlueprintPure, Category = "CT|Quest")
+    bool IsQuestRegistered(FName QuestId) const;
 
     // Activate a registered quest.
     UFUNCTION(BlueprintCallable, Category = "CT|Quest")
@@ -54,6 +66,10 @@ public:
 
     UPROPERTY(BlueprintAssignable, Category = "CT|Quest")
     FCT_OnQuestStateChanged OnQuestStateChanged;
+
+    UPROPERTY(BlueprintAssignable, Category = "CT|Quest")
+    FCT_OnLoopQuestsReset OnLoopQuestsReset;
+
 
 private:
 

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Exploration/CT_DiscoveryDatabase.h"
 #include "UI/CT_UIRegistry.h"
+#include "Quest/CT_QuestRegistry.h"
 #include "Engine/GameInstance.h"
 #include "CT_GameInstance.generated.h"
 
@@ -31,6 +32,15 @@ public:
     UCT_UIRegistry* GetUIRegistry() const
     {
         return UIRegistry;
+    }
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "CT|Quest")
+    TObjectPtr<UCT_QuestRegistry> QuestRegistry;
+
+    UFUNCTION(BlueprintPure, Category = "CT|Quest")
+    UCT_QuestRegistry* GetQuestRegistry() const
+    {
+        return QuestRegistry;
     }
 
 

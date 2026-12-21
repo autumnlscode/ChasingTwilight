@@ -1,6 +1,6 @@
 #include "Subsystems/CT_DialogueSubsystem.h"
 #include "Dialogue/CT_DialogueDataAsset.h"
-
+#include "Quest/CT_QuestDataAsset.h"
 #include "Subsystems/CT_FlagSubsystem.h"
 #include "Subsystems/CT_TimeSubsystem.h"
 #include "Subsystems/CT_QuestSubsystem.h"
@@ -283,12 +283,39 @@ void UCT_DialogueSubsystem::ApplyNodeSideEffects(
 			}
 			break;
 
+
 		case ECT_DialogueSideEffectType::StartQuest:
-			if (QuestSubsystem && !FX.QuestId.IsNone())
+		{
+			if (!QuestSubsystem)
 			{
-				QuestSubsystem->StartQuest(FX.QuestId);
+				UE_LOG(LogTemp, Warning,
+					TEXT("[CT][DIALOGUE] Cannot start quest: subsystem unavailable."));
+				break;
 			}
+
+			// Prefer the selected quest asset.
+			// Legacy QuestId is used only when no asset is assigned.
+			const FName ResolvedQuestId = FX.QuestAsset
+				? FX.QuestAsset->QuestId
+				: FX.QuestId;
+
+			if (ResolvedQuestId.IsNone())
+			{
+				UE_LOG(LogTemp, Warning,
+					TEXT("[CT][DIALOGUE] Cannot start quest: QuestId is None."));
+				break;
+			}
+
+			if (!QuestSubsystem->StartQuest(ResolvedQuestId))
+			{
+				UE_LOG(LogTemp, Warning,
+					TEXT("[CT][DIALOGUE] StartQuest failed: %s"),
+					*ResolvedQuestId.ToString());
+			}
+
 			break;
+		}
+
 
 		case ECT_DialogueSideEffectType::ReportQuestEvent:
 			if (QuestSubsystem && FX.Tag.IsValid())

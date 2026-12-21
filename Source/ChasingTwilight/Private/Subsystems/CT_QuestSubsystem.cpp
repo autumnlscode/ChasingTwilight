@@ -1,6 +1,68 @@
 
 #include "Subsystems/CT_QuestSubsystem.h"
+#include "Core/CT_GameInstance.h"
+#include "Quest/CT_QuestRegistry.h"
 #include "Quest/CT_QuestDataAsset.h"
+
+
+
+void UCT_QuestSubsystem::Initialize(
+    FSubsystemCollectionBase& Collection)
+{
+    Super::Initialize(Collection);
+
+    UCT_GameInstance* CTGameInstance =
+        Cast<UCT_GameInstance>(GetGameInstance());
+
+    if (!CTGameInstance)
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("[CT][QUEST] Expected CT_GameInstance."));
+        return;
+    }
+
+    UCT_QuestRegistry* Registry =
+        CTGameInstance->GetQuestRegistry();
+
+    if (!IsValid(Registry))
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("[CT][QUEST] No quest registry configured."));
+        return;
+    }
+
+    // Validate everything before registering anything.
+    if (!Registry->ValidateRegistry())
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("[CT][QUEST] Registry validation failed. "
+                "Automatic registration aborted."));
+        return;
+    }
+
+    int32 RegisteredCount = 0;
+
+    for (UCT_QuestDataAsset* Quest : Registry->Quests)
+    {
+        if (RegisterQuest(Quest))
+        {
+            ++RegisteredCount;
+        }
+        else
+        {
+            UE_LOG(LogTemp, Error,
+                TEXT("[CT][QUEST] Failed to register quest: %s"),
+                IsValid(Quest)
+                ? *Quest->GetName()
+                : TEXT("None"));
+        }
+    }
+
+    UE_LOG(LogTemp, Log,
+        TEXT("[CT][QUEST] Automatic registration: %d/%d quests."),
+        RegisteredCount,
+        Registry->Quests.Num());
+}
 
 bool UCT_QuestSubsystem::IsValidQuestDefinition(
     const UCT_QuestDataAsset* QuestAsset) const
@@ -56,6 +118,20 @@ bool UCT_QuestSubsystem::RegisterQuest(
         *QuestId.ToString());
 
     return true;
+}
+
+bool UCT_QuestSubsystem::IsQuestRegistered(
+    FName QuestId) const
+{
+    if (QuestId.IsNone())
+    {
+        return false;
+    }
+
+    const TObjectPtr<UCT_QuestDataAsset>* Definition =
+        RegisteredQuests.Find(QuestId);
+
+    return Definition && IsValid(Definition->Get());
 }
 
 bool UCT_QuestSubsystem::StartQuest(FName QuestId)
@@ -251,4 +327,10 @@ void UCT_QuestSubsystem::ResetLoopQuests()
         OnQuestStateChanged.Broadcast(
             QuestId, ECT_QuestStatus::NotStarted);
     }
+
+    OnLoopQuestsReset.Broadcast();
+
+    UE_LOG(LogTemp, Log,
+        TEXT("[CT][QUEST] Loop quest reset notification broadcast."));
+
 }

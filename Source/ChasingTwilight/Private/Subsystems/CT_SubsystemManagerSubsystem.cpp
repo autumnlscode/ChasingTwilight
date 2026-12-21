@@ -1,5 +1,6 @@
 #include "Subsystems/CT_SubsystemManagerSubsystem.h"
 #include "Engine/GameInstance.h"
+#include "Quest/CT_QuestDataAsset.h"
 #include "Subsystems/CT_TimeSubsystem.h"
 #include "Subsystems/CT_FlagSubsystem.h"
 #include "Subsystems/CT_QuestSubsystem.h"
@@ -129,6 +130,9 @@ bool UCT_SubsystemManagerSubsystem::CT_EvaluateCondition(const FCT_Condition& Co
 	bool bResult = false;
 	OutFailReason.Empty();
 
+	bool bInvalidConfiguration = false;
+
+
 	switch (Cond.Type)
 	{
 	case ECT_ConditionType::HasFlagTag:
@@ -171,22 +175,48 @@ bool UCT_SubsystemManagerSubsystem::CT_EvaluateCondition(const FCT_Condition& Co
 			*GetNameSafe(QuestSubsystem.Get()));
 
 
+
 		if (!QuestSubsystem)
 		{
 			OutFailReason = TEXT("QuestSubsystem invalid");
 			bResult = false;
+			bInvalidConfiguration = true;
 			break;
 		}
 
-		if (Cond.QuestId.IsNone())
+
+
+		// An assigned asset takes precedence over the legacy QuestId.
+		const FName ResolvedQuestId = Cond.QuestAsset
+			? Cond.QuestAsset->QuestId
+			: Cond.QuestId;
+
+
+		if (ResolvedQuestId.IsNone())
 		{
-			OutFailReason = TEXT("QuestId is None");
+			OutFailReason = TEXT("Resolved QuestId is None");
 			bResult = false;
+			bInvalidConfiguration = true;
 			break;
 		}
+
+
+
+		if (!QuestSubsystem->IsQuestRegistered(ResolvedQuestId))
+		{
+			OutFailReason = FString::Printf(
+				TEXT("Quest is not registered: %s"),
+				*ResolvedQuestId.ToString());
+
+			bResult = false;
+			bInvalidConfiguration = true;
+			break;
+		}
+
+
 
 		const ECT_QuestStatus Status =
-			QuestSubsystem->GetQuestStatus(Cond.QuestId);
+			QuestSubsystem->GetQuestStatus(ResolvedQuestId);
 
 		switch (Cond.Type)
 		{
@@ -207,7 +237,7 @@ bool UCT_SubsystemManagerSubsystem::CT_EvaluateCondition(const FCT_Condition& Co
 			FCT_QuestRuntimeState QuestState;
 
 			if (!QuestSubsystem->GetQuestState(
-				Cond.QuestId, QuestState))
+				ResolvedQuestId, QuestState))
 			{
 				OutFailReason = TEXT("Quest state not found");
 				bResult = false;
@@ -248,15 +278,25 @@ bool UCT_SubsystemManagerSubsystem::CT_EvaluateCondition(const FCT_Condition& Co
 		break;
 	}
 
+
+	// Invalid configuration must never pass through inversion.
+	if (bInvalidConfiguration)
+	{
+		return false;
+	}
+
 	if (Cond.bInvertResult)
 	{
 		bResult = !bResult;
+
 		if (!bResult && OutFailReason.IsEmpty())
 		{
 			OutFailReason = TEXT("Inverted result failed");
 		}
 	}
+
 	return bResult;
+
 }
 
 bool UCT_SubsystemManagerSubsystem::CT_EvaluateConditionGroup(const FCT_ConditionGroup& Group, FString& OutFailReason) const
