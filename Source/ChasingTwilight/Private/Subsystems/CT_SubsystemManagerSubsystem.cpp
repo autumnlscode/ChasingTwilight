@@ -2,6 +2,7 @@
 #include "Engine/GameInstance.h"
 #include "Subsystems/CT_TimeSubsystem.h"
 #include "Subsystems/CT_FlagSubsystem.h"
+#include "Subsystems/CT_QuestSubsystem.h"
 #include "Subsystems/CT_GameFlowSubsystem.h"
 #include "Subsystems/CT_EventSchedulerSubsystem.h"
 #include "Subsystems/CT_SaveSubsystem.h"
@@ -23,6 +24,9 @@ static bool CT_CompareInt(int32 A, int32 B, ECT_CompareOp Op)
 void UCT_SubsystemManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+
+	Collection.InitializeDependency<UCT_QuestSubsystem>();
+
 	CacheSubsystems();
 }
 
@@ -30,6 +34,7 @@ void UCT_SubsystemManagerSubsystem::Deinitialize()
 {
 	TimeSubsystem = nullptr;
 	FlagSubsystem = nullptr;
+	QuestSubsystem = nullptr;
 	FlowSubsystem = nullptr;
 	SchedulerSubsystem = nullptr;
 	SaveSubsystem = nullptr;
@@ -42,6 +47,7 @@ void UCT_SubsystemManagerSubsystem::CacheSubsystems()
 {
 	TimeSubsystem = GetGameInstance()->GetSubsystem<UCT_TimeSubsystem>();
 	FlagSubsystem = GetGameInstance()->GetSubsystem<UCT_FlagSubsystem>();
+	QuestSubsystem = GetGameInstance()->GetSubsystem<UCT_QuestSubsystem>();
 	FlowSubsystem = GetGameInstance()->GetSubsystem<UCT_GameFlowSubsystem>();
 	SchedulerSubsystem = GetGameInstance()->GetSubsystem<UCT_EventSchedulerSubsystem>();
 	SaveSubsystem = GetGameInstance()->GetSubsystem<UCT_SaveSubsystem>();
@@ -96,6 +102,28 @@ FCT_WorldStateSnapshot UCT_SubsystemManagerSubsystem::GetWorldStateSnapshot() co
 }
 
 
+TArray<FCT_SubsystemStatus> UCT_SubsystemManagerSubsystem::GetSubsystemStatuses() const
+{
+	TArray<FCT_SubsystemStatus> Out;
+
+	auto AddStatus = [&Out](FName Name, UObject* Obj)
+		{
+			FCT_SubsystemStatus S;
+			S.Name = Name;
+			S.bIsValid = IsValid(Obj);
+			S.Note = S.bIsValid ? TEXT("OK") : TEXT("Missing / invalid");
+			Out.Add(S);
+		};
+
+	AddStatus(TEXT("TimeSubsystem"), TimeSubsystem.Get());
+	AddStatus(TEXT("FlagSubsystem"), FlagSubsystem.Get());
+	AddStatus(TEXT("GameFlowSubsystem"), FlowSubsystem.Get());
+	AddStatus(TEXT("EventSchedulerSubsystem"), SchedulerSubsystem.Get());
+	AddStatus(TEXT("SaveSubsystem"), SaveSubsystem.Get());
+
+	return Out;
+}
+
 bool UCT_SubsystemManagerSubsystem::CT_EvaluateCondition(const FCT_Condition& Cond, FString& OutFailReason) const
 {
 	bool bResult = false;
@@ -131,6 +159,89 @@ bool UCT_SubsystemManagerSubsystem::CT_EvaluateCondition(const FCT_Condition& Co
 		if (!bResult) OutFailReason = TEXT("TimeMinutes compare failed");
 		break;
 
+	case ECT_ConditionType::QuestIsNotStarted:
+	case ECT_ConditionType::QuestIsActive:
+	case ECT_ConditionType::QuestIsCompleted:
+	case ECT_ConditionType::QuestObjectiveIndexIs:
+	{
+
+
+		UE_LOG(LogTemp, Warning,
+			TEXT("[CT][QUEST DIAG] Cached QuestSubsystem=%s"),
+			*GetNameSafe(QuestSubsystem.Get()));
+
+
+		if (!QuestSubsystem)
+		{
+			OutFailReason = TEXT("QuestSubsystem invalid");
+			bResult = false;
+			break;
+		}
+
+		if (Cond.QuestId.IsNone())
+		{
+			OutFailReason = TEXT("QuestId is None");
+			bResult = false;
+			break;
+		}
+
+		const ECT_QuestStatus Status =
+			QuestSubsystem->GetQuestStatus(Cond.QuestId);
+
+		switch (Cond.Type)
+		{
+		case ECT_ConditionType::QuestIsNotStarted:
+			bResult = (Status == ECT_QuestStatus::NotStarted);
+			break;
+
+		case ECT_ConditionType::QuestIsActive:
+			bResult = (Status == ECT_QuestStatus::Active);
+			break;
+
+		case ECT_ConditionType::QuestIsCompleted:
+			bResult = (Status == ECT_QuestStatus::Completed);
+			break;
+
+		case ECT_ConditionType::QuestObjectiveIndexIs:
+		{
+			FCT_QuestRuntimeState QuestState;
+
+			if (!QuestSubsystem->GetQuestState(
+				Cond.QuestId, QuestState))
+			{
+				OutFailReason = TEXT("Quest state not found");
+				bResult = false;
+				break;
+			}
+
+			if (QuestState.Status != ECT_QuestStatus::Active)
+			{
+				OutFailReason = TEXT("Quest is not active");
+				bResult = false;
+				break;
+			}
+
+			bResult = CT_CompareInt(
+				QuestState.CurrentObjectiveIndex,
+				Cond.IntValue,
+				Cond.CompareOp);
+
+			break;
+		}
+
+		default:
+			break;
+		}
+
+		if (!bResult && OutFailReason.IsEmpty())
+		{
+			OutFailReason = TEXT("Quest condition failed");
+		}
+
+		break;
+	}
+
+
 	default:
 		OutFailReason = TEXT("Unknown condition type");
 		bResult = false;
@@ -146,28 +257,6 @@ bool UCT_SubsystemManagerSubsystem::CT_EvaluateCondition(const FCT_Condition& Co
 		}
 	}
 	return bResult;
-}
-
-TArray<FCT_SubsystemStatus> UCT_SubsystemManagerSubsystem::GetSubsystemStatuses() const
-{
-	TArray<FCT_SubsystemStatus> Out;
-
-	auto AddStatus = [&Out](FName Name, UObject* Obj)
-		{
-			FCT_SubsystemStatus S;
-			S.Name = Name;
-			S.bIsValid = IsValid(Obj);
-			S.Note = S.bIsValid ? TEXT("OK") : TEXT("Missing / invalid");
-			Out.Add(S);
-		};
-
-	AddStatus(TEXT("TimeSubsystem"), TimeSubsystem.Get());
-	AddStatus(TEXT("FlagSubsystem"), FlagSubsystem.Get());
-	AddStatus(TEXT("GameFlowSubsystem"), FlowSubsystem.Get());
-	AddStatus(TEXT("EventSchedulerSubsystem"), SchedulerSubsystem.Get());
-	AddStatus(TEXT("SaveSubsystem"), SaveSubsystem.Get());
-
-	return Out;
 }
 
 bool UCT_SubsystemManagerSubsystem::CT_EvaluateConditionGroup(const FCT_ConditionGroup& Group, FString& OutFailReason) const

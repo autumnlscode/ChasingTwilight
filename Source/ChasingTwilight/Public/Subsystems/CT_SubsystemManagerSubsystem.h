@@ -6,6 +6,7 @@
 #include "Subsystems/CT_EventSchedulerSubsystem.h"
 #include "Subsystems/CT_SaveSubsystem.h"
 #include "Subsystems/CT_FlagSubsystem.h"
+#include "Subsystems/CT_QuestSubsystem.h"
 #include "Subsystems/CT_TimeSubsystem.h"
 #include "Subsystems/CT_GameFlowSubsystem.h"
 #include "Time/CT_TimeBlocks.h"
@@ -15,6 +16,7 @@
 
 class UCT_TimeSubsystem;
 class UCT_FlagSubsystem;
+class UCT_QuestSubsystem;
 class UCT_GameFlowSubsystem;
 class UCT_EventSchedulerSubsystem;
 class UCT_SaveSubsystem;
@@ -99,6 +101,7 @@ public:
 private:
 	UPROPERTY() TObjectPtr<UCT_TimeSubsystem> TimeSubsystem;
 	UPROPERTY() TObjectPtr<UCT_FlagSubsystem> FlagSubsystem;
+	UPROPERTY() TObjectPtr<UCT_QuestSubsystem> QuestSubsystem;
 	UPROPERTY() TObjectPtr<UCT_GameFlowSubsystem> FlowSubsystem;
 	UPROPERTY() TObjectPtr<UCT_EventSchedulerSubsystem> SchedulerSubsystem;
 	UPROPERTY() TObjectPtr<UCT_SaveSubsystem> SaveSubsystem;

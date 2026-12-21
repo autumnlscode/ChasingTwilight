@@ -72,11 +72,7 @@ bool UCT_ExplorationSubsystem::Discover(const FCTDiscoveryRequest& Request)
 
 TArray<FCTDiscoveryRecord> UCT_ExplorationSubsystem::GetAllDiscoveries() const
 {
-    UE_LOG(LogCTExploration,
-        Warning,
-        TEXT("GetAllDiscoveries called. Map contains %d discoveries."),
-        Discoveries.Num());
-
+    
     TArray<FCTDiscoveryRecord> Result;
 
     Discoveries.GenerateValueArray(Result);

@@ -12,6 +12,9 @@ enum class ECT_DialogueSideEffectType : uint8
 {
 	AddFlagTag    UMETA(DisplayName = "Add Flag Tag"),
 	RemoveFlagTag UMETA(DisplayName = "Remove Flag Tag"),
+
+	StartQuest UMETA(DisplayName = "Start Quest"),
+	ReportQuestEvent UMETA(DisplayName = "Report Quest Event"),
 };
 
 USTRUCT(BlueprintType)
@@ -20,10 +23,16 @@ struct FCT_DialogueSideEffect
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CT|Dialogue")
-	ECT_DialogueSideEffectType Type = ECT_DialogueSideEffectType::AddFlagTag;
+	ECT_DialogueSideEffectType Type =
+		ECT_DialogueSideEffectType::AddFlagTag;
 
+	// Used by AddFlagTag, RemoveFlagTag, and ReportQuestEvent.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CT|Dialogue")
 	FGameplayTag Tag;
+
+	// Used by StartQuest.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CT|Dialogue")
+	FName QuestId = NAME_None;
 };
 
 USTRUCT(BlueprintType)

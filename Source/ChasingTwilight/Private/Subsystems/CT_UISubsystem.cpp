@@ -38,9 +38,7 @@ void UCT_UISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		UIRegistry = CTGameInstance->GetUIRegistry();
 		
-		UE_LOG(LogCTUI, Warning,
-			TEXT("Registry Path: %s"),
-			*UIRegistry->GetPathName());
+		
 	}
 
 		
@@ -96,9 +94,7 @@ void UCT_UISubsystem::HideWidget(FName WidgetID)
 	}
 
 
-	UE_LOG(LogCTUI, Warning,
-		TEXT("HideWidget called for '%s'"),
-		*WidgetID.ToString());
+	
 
 
 
@@ -172,17 +168,13 @@ UUserWidget* UCT_UISubsystem::ShowWidget(FName WidgetID)
 {
 	UUserWidget* Widget = EnsureWidget(WidgetID);
 
-	UE_LOG(LogCTUI, Warning,
-		TEXT("Widget = %s"),
-		*GetNameSafe(Widget));
+	
 
 	if (Widget)
 	{
 		Widget->SetVisibility(ESlateVisibility::Visible);
 
-		UE_LOG(LogCTUI, Warning,
-			TEXT("Visibility = %d"),
-			(int32)Widget->GetVisibility())
+		
 
 		if (const FCTWidgetDefinition* Definition = FindWidgetDefinition(WidgetID))
 		{
@@ -199,9 +191,7 @@ UUserWidget* UCT_UISubsystem::ShowWidget(FName WidgetID)
 
 	RefreshInputMode();
 
-	UE_LOG(LogCTUI, Warning,
-		TEXT("ShowWidget(%s)"),
-		*WidgetID.ToString());
+	
 
 	return Widget;
 }
@@ -306,11 +296,7 @@ void UCT_UISubsystem::RefreshInputMode()
 			continue;
 		}
 
-		UE_LOG(LogCTUI, Warning,
-			TEXT("Widget %s Focus=%d Suppress=%d"),
-			*Pair.Key.ToString(),
-			Definition->bRequestsUIFocus,
-			Definition->bSuppressInteraction);
+		
 
 		if (Definition->bRequestsUIFocus)
 		{
@@ -319,16 +305,10 @@ void UCT_UISubsystem::RefreshInputMode()
 			break;
 		}
 
-		UE_LOG(LogCTUI, Warning,
-			TEXT("%s Visible=%d RequestsFocus=%d"),
-			*Pair.Key.ToString(),
-			Widget->GetVisibility() == ESlateVisibility::Visible,
-			Definition->bRequestsUIFocus);
+		
 	}
 
-	UE_LOG(LogCTUI, Warning,
-		TEXT("RefreshInputMode WantsUIFocus=%d"),
-		bWantsUIFocus);
+	
 
 	if (bWantsUIFocus)
 	{

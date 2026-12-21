@@ -24,6 +24,11 @@ enum class ECT_ConditionType : uint8
 	TimeBlockIs    UMETA(DisplayName = "Time Block Is"),
 	DayNumber      UMETA(DisplayName = "Day Number"),
 	TimeMinutes    UMETA(DisplayName = "Time Minutes"),
+
+	QuestIsNotStarted UMETA(DisplayName = "Quest Is Not Started"),
+	QuestIsActive UMETA(DisplayName = "Quest Is Active"),
+	QuestIsCompleted UMETA(DisplayName = "Quest Is Completed"),
+	QuestObjectiveIndexIs UMETA(DisplayName = "Quest Objective Index Is"),
 };
 
 UENUM(BlueprintType)
@@ -59,6 +64,9 @@ struct FCT_Condition
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CT|Condition")
 	int32 IntValue = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CT|Condition")
+	FName QuestId = NAME_None;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CT|Condition")
 	FString DebugNote;

@@ -3,6 +3,7 @@
 
 #include "Subsystems/CT_FlagSubsystem.h"
 #include "Subsystems/CT_TimeSubsystem.h"
+#include "Subsystems/CT_QuestSubsystem.h"
 #include "Subsystems/CT_SubsystemManagerSubsystem.h"
 
 void UCT_DialogueSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -185,22 +186,25 @@ bool UCT_DialogueSubsystem::EvaluateNode(const FCT_DialogueNode& Node, FString& 
 }
 
 
-void UCT_DialogueSubsystem::SpeakNodeAndAdvanceState(const FCT_DialogueNode& StartNode)
+
+void UCT_DialogueSubsystem::SpeakNodeAndAdvanceState(
+	const FCT_DialogueNode& StartNode)
 {
-	if (!Session.Asset) { EndDialogue(); return; }
+	if (!Session.Asset)
+	{
+		EndDialogue();
+		return;
+	}
 
 	FCT_DialogueNode Node = StartNode;
 
-	// Prevent infinite fallback loops
-	int32 Safety = 0;
-	const int32 MaxHops = 8;
+	constexpr int32 MaxHops = 8;
 
-	while (Safety++ < MaxHops)
+	for (int32 Hop = 0; Hop < MaxHops; ++Hop)
 	{
 		FString FailReason;
-		const bool bPass = EvaluateNode(Node, FailReason);
 
-		if (bPass)
+		if (EvaluateNode(Node, FailReason))
 		{
 			ApplyNodeSideEffects(Node);
 
@@ -208,54 +212,89 @@ void UCT_DialogueSubsystem::SpeakNodeAndAdvanceState(const FCT_DialogueNode& Sta
 			OnLineSpoken.Broadcast(Node.LineText);
 
 			Session.CurrentNodeId = Node.NextNodeId;
-			if (Session.CurrentNodeId.IsNone())
-			{
-				Session.bAwaitingClose = true;
-			}
+			Session.bAwaitingClose =
+				Session.CurrentNodeId.IsNone();
+
 			return;
 		}
 
-		// Blocked: try fallback
-		if (!Node.FallbackNodeId.IsNone())
+		if (Node.FallbackNodeId.IsNone())
 		{
-			FCT_DialogueNode FallbackNode;
-			if (FindNodeById(Session.Asset, Node.FallbackNodeId, FallbackNode))
-			{
-				Session.CurrentNodeId = Node.FallbackNodeId;
-				// Speak fallback immediately (but avoid infinite loops)
-				SpeakNodeAndAdvanceState(FallbackNode);
-				return;
-			}
+			UE_LOG(LogTemp, Warning,
+				TEXT("[CT][DIA] Node %s failed conditions: %s"),
+				*Node.NodeId.ToString(),
+				*FailReason);
 
-			UE_LOG(LogTemp, Warning, TEXT("[CT][DIA] Fallback node not found: %s"), *Node.FallbackNodeId.ToString());
+			EndDialogue();
+			return;
 		}
 
-		// No fallback, end
-		EndDialogue();
-		return;
+		FCT_DialogueNode FallbackNode;
+
+		if (!FindNodeById(
+			Session.Asset,
+			Node.FallbackNodeId,
+			FallbackNode))
+		{
+			UE_LOG(LogTemp, Warning,
+				TEXT("[CT][DIA] Fallback node not found: %s"),
+				*Node.FallbackNodeId.ToString());
+
+			EndDialogue();
+			return;
+		}
+
+		Session.CurrentNodeId = Node.FallbackNodeId;
+		Node = MoveTemp(FallbackNode);
 	}
 
-	UE_LOG(LogTemp, Warning, TEXT("[CT][DIA] Fallback loop detected. Ending dialogue."));
+	UE_LOG(LogTemp, Warning,
+		TEXT("[CT][DIA] Fallback chain exceeded %d hops."),
+		MaxHops);
+
 	EndDialogue();
 }
 
 
-void UCT_DialogueSubsystem::ApplyNodeSideEffects(const FCT_DialogueNode& Node)
+
+void UCT_DialogueSubsystem::ApplyNodeSideEffects(
+	const FCT_DialogueNode& Node)
 {
-	if (!FlagSubsystem) return;
+	UCT_QuestSubsystem* QuestSubsystem =
+		GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UCT_QuestSubsystem>()
+		: nullptr;
 
 	for (const FCT_DialogueSideEffect& FX : Node.SideEffects)
 	{
-		if (!FX.Tag.IsValid()) continue;
-
 		switch (FX.Type)
 		{
 		case ECT_DialogueSideEffectType::AddFlagTag:
-			FlagSubsystem->SetFlag(FX.Tag, true);
+			if (FlagSubsystem && FX.Tag.IsValid())
+			{
+				FlagSubsystem->SetFlag(FX.Tag, true);
+			}
 			break;
 
 		case ECT_DialogueSideEffectType::RemoveFlagTag:
-			FlagSubsystem->SetFlag(FX.Tag, false);
+			if (FlagSubsystem && FX.Tag.IsValid())
+			{
+				FlagSubsystem->SetFlag(FX.Tag, false);
+			}
+			break;
+
+		case ECT_DialogueSideEffectType::StartQuest:
+			if (QuestSubsystem && !FX.QuestId.IsNone())
+			{
+				QuestSubsystem->StartQuest(FX.QuestId);
+			}
+			break;
+
+		case ECT_DialogueSideEffectType::ReportQuestEvent:
+			if (QuestSubsystem && FX.Tag.IsValid())
+			{
+				QuestSubsystem->ReportQuestEvent(FX.Tag);
+			}
 			break;
 
 		default:
@@ -263,6 +302,7 @@ void UCT_DialogueSubsystem::ApplyNodeSideEffects(const FCT_DialogueNode& Node)
 		}
 	}
 }
+
 
 void UCT_DialogueSubsystem::BroadcastDialogueState(ECT_DialogueState State)
 {
