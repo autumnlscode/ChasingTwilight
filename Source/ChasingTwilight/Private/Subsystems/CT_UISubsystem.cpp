@@ -4,6 +4,7 @@
 #include "Subsystems/CT_UISubsystem.h"
 #include "Blueprint/UserWidget.h"
 #include "UI/CT_UITypes.h"
+#include "UI/CT_WidgetDefinition.h"
 #include "Subsystems/CT_InteractionSubsystem.h"
 #include "Core/CT_GameInstance.h"
 
@@ -56,15 +57,23 @@ void UCT_UISubsystem::Deinitialize()
 }
 
 
-const FCTWidgetDefinition* UCT_UISubsystem::FindWidgetDefinition(FName WidgetID) const
+
+bool UCT_UISubsystem::FindWidgetDefinition(
+	FName WidgetID,
+	FCTWidgetDefinition& OutDefinition) const
 {
-	if (!UIRegistry)
+	OutDefinition = FCTWidgetDefinition{};
+
+	if (!IsValid(UIRegistry))
 	{
-		return nullptr;
+		return false;
 	}
 
-	return UIRegistry->FindWidget(WidgetID);
+	return UIRegistry->ResolveWidget(
+		WidgetID,
+		OutDefinition);
 }
+
 
 UUserWidget* UCT_UISubsystem::GetWidget(FName WidgetID) const
 {
@@ -86,6 +95,7 @@ bool UCT_UISubsystem::IsWidgetVisible(FName WidgetID) const
 	return false;
 }
 
+
 void UCT_UISubsystem::HideWidget(FName WidgetID)
 {
 	if (UUserWidget* Widget = GetWidget(WidgetID))
@@ -93,16 +103,9 @@ void UCT_UISubsystem::HideWidget(FName WidgetID)
 		Widget->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
+	FCTWidgetDefinition Definition;
 
-	
-
-
-
-	const FCTWidgetDefinition* Definition =
-		FindWidgetDefinition(WidgetID);
-
-
-	if (!Definition)
+	if (!FindWidgetDefinition(WidgetID, Definition))
 	{
 		UE_LOG(LogCTUI, Error,
 			TEXT("HideWidget: '%s' is not in the UI Registry."),
@@ -112,7 +115,7 @@ void UCT_UISubsystem::HideWidget(FName WidgetID)
 		return;
 	}
 
-	if (Definition && Definition->bSuppressInteraction)
+	if (Definition.bSuppressInteraction)
 	{
 		if (UCT_InteractionSubsystem* InteractionSubsystem =
 			GetGameInstance()->GetSubsystem<UCT_InteractionSubsystem>())
@@ -124,6 +127,7 @@ void UCT_UISubsystem::HideWidget(FName WidgetID)
 	RefreshInputMode();
 }
 
+
 UUserWidget* UCT_UISubsystem::EnsureWidget(FName WidgetID)
 {
 	// Already exists?
@@ -132,22 +136,19 @@ UUserWidget* UCT_UISubsystem::EnsureWidget(FName WidgetID)
 		return Existing;
 	}
 
-	const FCTWidgetDefinition* Definition =
-		FindWidgetDefinition(WidgetID);
+	FCTWidgetDefinition Definition;
 
-	if (!Definition)
+	if (!FindWidgetDefinition(WidgetID, Definition))
 	{
-		UE_LOG(LogCTUI, Error,
-			TEXT("Unknown WidgetID: %s"),
-			*WidgetID.ToString());
-
 		return nullptr;
 	}
+
+	
 
 	UUserWidget* Widget =
 		::CreateWidget<UUserWidget>(
 			GetWorld(),
-			Definition->WidgetClass);
+			Definition.WidgetClass);
 
 	if (!Widget)
 	{
@@ -155,7 +156,7 @@ UUserWidget* UCT_UISubsystem::EnsureWidget(FName WidgetID)
 	}
 
 	Widget->AddToViewport(
-		LayerToZOrder(Definition->Layer));
+		LayerToZOrder(Definition.Layer));
 
 	ActiveWidgets.Add(
 		WidgetID,
@@ -164,21 +165,20 @@ UUserWidget* UCT_UISubsystem::EnsureWidget(FName WidgetID)
 	return Widget;
 }
 
+
 UUserWidget* UCT_UISubsystem::ShowWidget(FName WidgetID)
 {
 	UUserWidget* Widget = EnsureWidget(WidgetID);
-
-	
 
 	if (Widget)
 	{
 		Widget->SetVisibility(ESlateVisibility::Visible);
 
-		
+		FCTWidgetDefinition Definition;
 
-		if (const FCTWidgetDefinition* Definition = FindWidgetDefinition(WidgetID))
+		if (FindWidgetDefinition(WidgetID, Definition))
 		{
-			if (Definition->bSuppressInteraction)
+			if (Definition.bSuppressInteraction)
 			{
 				if (UCT_InteractionSubsystem* InteractionSubsystem =
 					GetGameInstance()->GetSubsystem<UCT_InteractionSubsystem>())
@@ -191,10 +191,90 @@ UUserWidget* UCT_UISubsystem::ShowWidget(FName WidgetID)
 
 	RefreshInputMode();
 
-	
-
 	return Widget;
 }
+
+
+
+
+UUserWidget* UCT_UISubsystem::ShowWidgetByAsset(
+	UCT_WidgetDefinition* WidgetAsset)
+{
+	if (!IsWidgetAssetRegistered(WidgetAsset))
+	{
+		UE_LOG(LogCTUI, Warning,
+			TEXT("ShowWidgetByAsset: Invalid or unregistered widget asset."));
+		return nullptr;
+	}
+
+	return ShowWidget(WidgetAsset->WidgetID);
+}
+
+
+
+void UCT_UISubsystem::HideWidgetByAsset(
+	UCT_WidgetDefinition* WidgetAsset)
+{
+	if (!IsWidgetAssetRegistered(WidgetAsset))
+	{
+		return;
+	}
+
+	HideWidget(WidgetAsset->WidgetID);
+}
+
+
+
+void UCT_UISubsystem::ToggleWidgetByAsset(
+	UCT_WidgetDefinition* WidgetAsset)
+{
+	if (!IsWidgetAssetRegistered(WidgetAsset))
+	{
+		return;
+	}
+
+	ToggleWidget(WidgetAsset->WidgetID);
+}
+
+
+
+UUserWidget* UCT_UISubsystem::GetWidgetByAsset(
+	UCT_WidgetDefinition* WidgetAsset) const
+{
+	if (!IsWidgetAssetRegistered(WidgetAsset))
+	{
+		return nullptr;
+	}
+
+	return GetWidget(WidgetAsset->WidgetID);
+}
+
+
+
+bool UCT_UISubsystem::IsWidgetVisibleByAsset(
+	UCT_WidgetDefinition* WidgetAsset) const
+{
+	if (!IsWidgetAssetRegistered(WidgetAsset))
+	{
+		return false;
+	}
+
+	return IsWidgetVisible(WidgetAsset->WidgetID);
+}
+
+
+
+UUserWidget* UCT_UISubsystem::EnsureWidgetByAsset(
+	UCT_WidgetDefinition* WidgetAsset)
+{
+	if (!IsWidgetAssetRegistered(WidgetAsset))
+	{
+		return nullptr;
+	}
+
+	return EnsureWidget(WidgetAsset->WidgetID);
+}
+
 
 void UCT_UISubsystem::ValidateRegistry() const
 {
@@ -243,6 +323,47 @@ void UCT_UISubsystem::ValidateRegistry() const
 				*Widget.WidgetID.ToString());
 		}
 	}
+
+
+	// Validate asset-backed widget definitions.
+	TSet<FName> AssetIDs;
+
+	for (const TObjectPtr<UCT_WidgetDefinition>& Asset :
+		UIRegistry->WidgetAssets)
+	{
+		if (!IsValid(Asset.Get()))
+		{
+			UE_LOG(LogCTUI, Error,
+				TEXT("UI Registry contains an invalid widget asset reference."));
+			continue;
+		}
+
+		if (Asset->WidgetID.IsNone())
+		{
+			UE_LOG(LogCTUI, Error,
+				TEXT("Widget asset '%s' has an empty WidgetID."),
+				*Asset->GetName());
+			continue;
+		}
+
+		if (AssetIDs.Contains(Asset->WidgetID))
+		{
+			UE_LOG(LogCTUI, Error,
+				TEXT("Duplicate asset-backed WidgetID: %s"),
+				*Asset->WidgetID.ToString());
+			continue;
+		}
+
+		AssetIDs.Add(Asset->WidgetID);
+
+		if (!Asset->WidgetClass)
+		{
+			UE_LOG(LogCTUI, Error,
+				TEXT("Widget asset '%s' has no WidgetClass."),
+				*Asset->GetName());
+		}
+	}
+
 }
 
 void UCT_UISubsystem::ToggleWidget(FName WidgetID)
@@ -256,6 +377,7 @@ void UCT_UISubsystem::ToggleWidget(FName WidgetID)
 		ShowWidget(WidgetID);
 	}
 }
+
 
 void UCT_UISubsystem::RefreshInputMode()
 {
@@ -288,40 +410,31 @@ void UCT_UISubsystem::RefreshInputMode()
 			continue;
 		}
 
-		const FCTWidgetDefinition* Definition =
-			FindWidgetDefinition(Pair.Key);
+		FCTWidgetDefinition Definition;
 
-		if (!Definition)
+		if (!FindWidgetDefinition(Pair.Key, Definition))
 		{
 			continue;
 		}
 
-		
-
-		if (Definition->bRequestsUIFocus)
+		if (Definition.bRequestsUIFocus)
 		{
 			bWantsUIFocus = true;
 			FocusWidget = Widget;
 			break;
 		}
-
-		
 	}
 
-	
-
-	if (bWantsUIFocus)
+	if (bWantsUIFocus && FocusWidget)
 	{
 		PC->bShowMouseCursor = true;
 
 		FInputModeGameAndUI Mode;
 		Mode.SetHideCursorDuringCapture(false);
-		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		Mode.SetLockMouseToViewportBehavior(
+			EMouseLockMode::DoNotLock);
 
-		if (FocusWidget)
-		{
-			Mode.SetWidgetToFocus(FocusWidget->TakeWidget());
-		}
+		Mode.SetWidgetToFocus(FocusWidget->TakeWidget());
 
 		PC->SetInputMode(Mode);
 		FocusWidget->SetFocus();
@@ -336,3 +449,26 @@ void UCT_UISubsystem::RefreshInputMode()
 		PC->SetIgnoreLookInput(false);
 	}
 }
+
+
+bool UCT_UISubsystem::IsWidgetAssetRegistered(
+	const UCT_WidgetDefinition* WidgetAsset) const
+{
+	if (!IsValid(WidgetAsset))
+	{
+		return false;
+	}
+
+	if (WidgetAsset->WidgetID.IsNone())
+	{
+		return false;
+	}
+
+	if (!IsValid(UIRegistry))
+	{
+		return false;
+	}
+
+	return UIRegistry->WidgetAssets.Contains(WidgetAsset);
+}
+

@@ -11,11 +11,7 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogCTUI, Log, All);
 
-
-
-
-
-
+class UCT_WidgetDefinition;
 
 UCLASS()
 class CHASINGTWILIGHT_API UCT_UISubsystem : public UGameInstanceSubsystem
@@ -48,6 +44,29 @@ public:
 	UUserWidget* ShowWidget(FName WidgetID);
 
 	UFUNCTION(BlueprintCallable, Category = "CT|UI")
+	UUserWidget* ShowWidgetByAsset(
+		UCT_WidgetDefinition* WidgetAsset);
+
+	UFUNCTION(BlueprintCallable, Category = "CT|UI")
+	void HideWidgetByAsset(UCT_WidgetDefinition* WidgetAsset);
+
+	UFUNCTION(BlueprintCallable, Category = "CT|UI")
+	void ToggleWidgetByAsset(UCT_WidgetDefinition* WidgetAsset);
+
+	UFUNCTION(BlueprintPure, Category = "CT|UI")
+	UUserWidget* GetWidgetByAsset(
+		UCT_WidgetDefinition* WidgetAsset) const;
+
+	UFUNCTION(BlueprintPure, Category = "CT|UI")
+	bool IsWidgetVisibleByAsset(
+		UCT_WidgetDefinition* WidgetAsset) const;
+
+	UFUNCTION(BlueprintCallable, Category = "CT|UI")
+	UUserWidget* EnsureWidgetByAsset(
+		UCT_WidgetDefinition* WidgetAsset);
+
+
+	UFUNCTION(BlueprintCallable, Category = "CT|UI")
 	void HideWidget(FName WidgetID);
 
 	UFUNCTION(BlueprintPure, Category = "CT|UI")
@@ -63,9 +82,15 @@ public:
 
 private:
 
-	const FCTWidgetDefinition* FindWidgetDefinition(FName WidgetID) const;
+	bool FindWidgetDefinition(
+		FName WidgetID,
+		FCTWidgetDefinition& OutDefinition) const;
 
 	void ValidateRegistry() const;
 
 	void RefreshInputMode();
+
+	bool IsWidgetAssetRegistered(
+		const UCT_WidgetDefinition* WidgetAsset) const;
+
 };

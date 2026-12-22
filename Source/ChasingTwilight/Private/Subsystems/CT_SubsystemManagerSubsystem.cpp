@@ -168,12 +168,7 @@ bool UCT_SubsystemManagerSubsystem::CT_EvaluateCondition(const FCT_Condition& Co
 	case ECT_ConditionType::QuestIsCompleted:
 	case ECT_ConditionType::QuestObjectiveIndexIs:
 	{
-
-
-		UE_LOG(LogTemp, Warning,
-			TEXT("[CT][QUEST DIAG] Cached QuestSubsystem=%s"),
-			*GetNameSafe(QuestSubsystem.Get()));
-
+			
 
 
 		if (!QuestSubsystem)
