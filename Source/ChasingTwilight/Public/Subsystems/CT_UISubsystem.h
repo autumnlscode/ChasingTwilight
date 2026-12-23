@@ -34,8 +34,20 @@ public:
 		return UIRegistry;
 	}
 
+
+	// Managed widget lifecycle contract:
+	// UCT_UISubsystem owns visibility and removal of registered
+	// root widgets. Callers must use ShowWidget(), HideWidget(),
+	// or ToggleWidget() rather than modifying root visibility
+	// or removing managed widgets directly.
+	//
+	// Child widget visibility may be managed independently.
+	//
+	// Suppression handles are acquired and released alongside
+	// managed visibility changes.
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UUserWidget>> ActiveWidgets;
+
 
 	UFUNCTION(BlueprintCallable, Category = "CT|UI")
 	UUserWidget* EnsureWidget(FName WidgetID);
@@ -92,5 +104,13 @@ private:
 
 	bool IsWidgetAssetRegistered(
 		const UCT_WidgetDefinition* WidgetAsset) const;
+
+	UPROPERTY(Transient)
+	TMap<FName, int32> WidgetSuppressionHandles;
+
+	void AcquireWidgetSuppression(FName WidgetID);
+
+	void ReleaseWidgetSuppression(FName WidgetID);
+
 
 };

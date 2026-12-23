@@ -49,12 +49,32 @@ void UCT_UISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 }
 
+
 void UCT_UISubsystem::Deinitialize()
 {
+	// Release every suppression request owned by the UI.
+	// Do this before calling Super::Deinitialize().
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UCT_InteractionSubsystem* InteractionSubsystem =
+			GI->GetSubsystem<UCT_InteractionSubsystem>())
+		{
+			for (const TPair<FName, int32>& Entry :
+				WidgetSuppressionHandles)
+			{
+				InteractionSubsystem->ReleaseInteractionSuppression(
+					Entry.Value);
+			}
+		}
+	}
+
+	WidgetSuppressionHandles.Empty();
+
 	UE_LOG(LogCTUI, Log, TEXT("UI Subsystem Shutdown"));
 
 	Super::Deinitialize();
 }
+
 
 
 
@@ -110,19 +130,11 @@ void UCT_UISubsystem::HideWidget(FName WidgetID)
 		UE_LOG(LogCTUI, Error,
 			TEXT("HideWidget: '%s' is not in the UI Registry."),
 			*WidgetID.ToString());
-
-		RefreshInputMode();
-		return;
 	}
 
-	if (Definition.bSuppressInteraction)
-	{
-		if (UCT_InteractionSubsystem* InteractionSubsystem =
-			GetGameInstance()->GetSubsystem<UCT_InteractionSubsystem>())
-		{
-			InteractionSubsystem->SetInteractionSuppressed(false);
-		}
-	}
+	// Release based on ownership, not registry configuration.
+	// This is safe even if no handle exists for WidgetID.
+	ReleaseWidgetSuppression(WidgetID);
 
 	RefreshInputMode();
 }
@@ -165,7 +177,6 @@ UUserWidget* UCT_UISubsystem::EnsureWidget(FName WidgetID)
 	return Widget;
 }
 
-
 UUserWidget* UCT_UISubsystem::ShowWidget(FName WidgetID)
 {
 	UUserWidget* Widget = EnsureWidget(WidgetID);
@@ -180,11 +191,7 @@ UUserWidget* UCT_UISubsystem::ShowWidget(FName WidgetID)
 		{
 			if (Definition.bSuppressInteraction)
 			{
-				if (UCT_InteractionSubsystem* InteractionSubsystem =
-					GetGameInstance()->GetSubsystem<UCT_InteractionSubsystem>())
-				{
-					InteractionSubsystem->SetInteractionSuppressed(true);
-				}
+				AcquireWidgetSuppression(WidgetID);
 			}
 		}
 	}
@@ -193,9 +200,6 @@ UUserWidget* UCT_UISubsystem::ShowWidget(FName WidgetID)
 
 	return Widget;
 }
-
-
-
 
 UUserWidget* UCT_UISubsystem::ShowWidgetByAsset(
 	UCT_WidgetDefinition* WidgetAsset)
@@ -472,3 +476,57 @@ bool UCT_UISubsystem::IsWidgetAssetRegistered(
 	return UIRegistry->WidgetAssets.Contains(WidgetAsset);
 }
 
+
+void UCT_UISubsystem::AcquireWidgetSuppression(FName WidgetID)
+{
+	if (WidgetID.IsNone() ||
+		WidgetSuppressionHandles.Contains(WidgetID))
+	{
+		return;
+	}
+
+	UGameInstance* GI = GetGameInstance();
+
+	if (!GI)
+	{
+		return;
+	}
+
+	UCT_InteractionSubsystem* InteractionSubsystem =
+		GI->GetSubsystem<UCT_InteractionSubsystem>();
+
+	if (!InteractionSubsystem)
+	{
+		return;
+	}
+
+	const int32 Handle =
+		InteractionSubsystem->AcquireInteractionSuppression();
+
+	if (Handle != INDEX_NONE)
+	{
+		WidgetSuppressionHandles.Add(WidgetID, Handle);
+	}
+}
+
+
+void UCT_UISubsystem::ReleaseWidgetSuppression(FName WidgetID)
+{
+	int32 Handle = INDEX_NONE;
+
+	if (!WidgetSuppressionHandles.RemoveAndCopyValue(
+		WidgetID, Handle))
+	{
+		return;
+	}
+
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UCT_InteractionSubsystem* InteractionSubsystem =
+			GI->GetSubsystem<UCT_InteractionSubsystem>())
+		{
+			InteractionSubsystem->ReleaseInteractionSuppression(
+				Handle);
+		}
+	}
+}

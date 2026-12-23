@@ -72,6 +72,12 @@ public:
 		return bInteractionSuppressed;
 	}
 
+	UFUNCTION(BlueprintCallable, Category = "CT|Interaction")
+	int32 AcquireInteractionSuppression();
+
+	UFUNCTION(BlueprintCallable, Category = "CT|Interaction")
+	void ReleaseInteractionSuppression(int32 Handle);
+
 private:
 
 	UPROPERTY()
@@ -98,5 +104,18 @@ private:
 
 	UPROPERTY()
 	bool bInteractionSuppressed = false;
+
+	UPROPERTY(Transient)
+	TSet<int32> ActiveSuppressionHandles;
+
+	UPROPERTY(Transient)
+	int32 NextSuppressionHandle = 1;
+
+
+	UPROPERTY(Transient)
+	bool bLegacyInteractionSuppressed = false;
+
+	void RefreshInteractionSuppression();
+
 
 };

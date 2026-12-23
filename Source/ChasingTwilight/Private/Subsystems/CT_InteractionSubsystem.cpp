@@ -226,18 +226,97 @@ bool UCT_InteractionSubsystem::TryInteract()
     return true;
 }
 
-void UCT_InteractionSubsystem::SetInteractionSuppressed(bool bSuppressed)
+
+void UCT_InteractionSubsystem::SetInteractionSuppressed(
+    bool bSuppressed)
 {
-    if (bInteractionSuppressed == bSuppressed)
+    bLegacyInteractionSuppressed = bSuppressed;
+
+    RefreshInteractionSuppression();
+}
+
+
+
+
+int32 UCT_InteractionSubsystem::AcquireInteractionSuppression()
+{
+    constexpr int32 MaxHandle = MAX_int32;
+
+    // Find an unused positive handle without signed overflow.
+    const int32 StartHandle = NextSuppressionHandle;
+
+    do
+    {
+        const int32 Candidate = NextSuppressionHandle;
+
+        // Wrap explicitly before incrementing beyond INT32_MAX.
+        NextSuppressionHandle =
+            (NextSuppressionHandle == MaxHandle)
+            ? 1
+            : NextSuppressionHandle + 1;
+
+        if (!ActiveSuppressionHandles.Contains(Candidate))
+        {
+            ActiveSuppressionHandles.Add(Candidate);
+
+            RefreshInteractionSuppression();
+
+            return Candidate;
+        }
+
+    } while (NextSuppressionHandle != StartHandle);
+
+    UE_LOG(LogTemp, Error,
+        TEXT("Interaction suppression handle allocation failed: "
+            "no available handles."));
+
+    return INDEX_NONE;
+}
+
+
+void UCT_InteractionSubsystem::ReleaseInteractionSuppression(
+    int32 Handle)
+{
+    if (Handle == INDEX_NONE)
     {
         return;
     }
 
-    bInteractionSuppressed = bSuppressed;
+
+    const int32 Removed =
+        ActiveSuppressionHandles.Remove(Handle);
+
+    UE_LOG(LogTemp, Warning,
+        TEXT("SUPPRESSION RELEASE: Handle=%d Removed=%d Active=%d"),
+        Handle,
+        Removed,
+        ActiveSuppressionHandles.Num());
+
+    if (Removed > 0)
+    {
+        RefreshInteractionSuppression();
+    }
+
+}
+
+
+void UCT_InteractionSubsystem::RefreshInteractionSuppression()
+{
+    const bool bShouldSuppress =
+        bLegacyInteractionSuppressed ||
+        ActiveSuppressionHandles.Num() > 0;
+
+    if (bInteractionSuppressed == bShouldSuppress)
+    {
+        return;
+    }
+
+    bInteractionSuppressed = bShouldSuppress;
 
     if (bInteractionSuppressed)
     {
-        UCT_InteractableComponent* OldFocus = FocusedInteraction;
+        UCT_InteractableComponent* OldFocus =
+            FocusedInteraction;
 
         FocusedInteraction = nullptr;
         bCanInteract = false;
