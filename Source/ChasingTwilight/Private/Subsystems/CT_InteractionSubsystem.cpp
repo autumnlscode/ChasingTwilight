@@ -18,12 +18,30 @@ void UCT_InteractionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	UE_LOG(LogTemp, Log, TEXT("Interaction Subsystem Initialized."))
 }
 
+
 void UCT_InteractionSubsystem::Deinitialize()
 {
-	Registry = nullptr;
+    // Stop world-owned focus updates before subsystem teardown.
+    if (UWorld* World = GetWorld())
+    {
+        World->GetTimerManager().ClearTimer(FocusUpdateTimer);
+    }
 
-	Super::Deinitialize();
+    FocusUpdateTimer.Invalidate();
+
+    // Release references to the previous gameplay world.
+    InteractionPawn = nullptr;
+    FocusedInteraction = nullptr;
+
+    bCanInteract = false;
+    CurrentInteractionPrompt = FText::GetEmpty();
+    CurrentInteractionPriority = 0;
+
+    Registry = nullptr;
+
+    Super::Deinitialize();
 }
+
 
 UCT_InteractionRegistry* UCT_InteractionSubsystem::GetRegistry() const
 {
@@ -93,18 +111,80 @@ UCT_InteractionSubsystem::GetFocusedInteraction() const
 }
 
 
+
 void UCT_InteractionSubsystem::SetInteractionPawn(APawn* NewPawn)
 {
+    // Re-registering the same pawn does not require a reset.
+
+
+    if (NewPawn != nullptr &&
+        IsValid(NewPawn) &&
+        InteractionPawn.Get() == NewPawn)
+    {
+        return;
+    }
+
+
+
+    UCT_InteractableComponent* OldFocus =
+        FocusedInteraction;
+
+    const FText PreviousPrompt =
+        CurrentInteractionPrompt;
+
+    const bool bPreviouslyCanInteract =
+        bCanInteract;
+
+    // Clear state belonging to the previous pawn.
+    FocusedInteraction = nullptr;
+    bCanInteract = false;
+    CurrentInteractionPrompt = FText::GetEmpty();
+    CurrentInteractionPriority = 0;
+
     InteractionPawn = NewPawn;
+
+    // Notify focus listeners only when focus actually changed.
+    if (OldFocus != nullptr)
+    {
+        OnFocusedInteractableChanged.Broadcast(
+            OldFocus,
+            nullptr);
+    }
+
+    const bool bPromptChanged =
+        !CurrentInteractionPrompt.EqualTo(PreviousPrompt);
+
+    const bool bAvailabilityChanged =
+        bCanInteract != bPreviouslyCanInteract;
+
+    if (bPromptChanged || bAvailabilityChanged)
+    {
+        OnInteractionPresentationChanged.Broadcast();
+    }
 
     if (UWorld* World = GetWorld())
     {
-        World->GetTimerManager().SetTimer(
-            FocusUpdateTimer,
-            this,
-            &UCT_InteractionSubsystem::UpdateFocusedInteraction,
-            0.1f,
-            true);
+        FTimerManager& TimerManager =
+            World->GetTimerManager();
+
+        // Stop any timer associated with the previous pawn.
+        TimerManager.ClearTimer(FocusUpdateTimer);
+
+        if (IsValid(NewPawn))
+        {
+            TimerManager.SetTimer(
+                FocusUpdateTimer,
+                this,
+                &UCT_InteractionSubsystem::UpdateFocusedInteraction,
+                0.1f,
+                true);
+
+            // Establish focus without waiting for the first tick.
+            if (!bInteractionSuppressed)
+            {
+                UpdateFocusedInteraction();
+            }
+        }
     }
 
     UE_LOG(LogTemp, Log,
@@ -112,21 +192,13 @@ void UCT_InteractionSubsystem::SetInteractionPawn(APawn* NewPawn)
         *GetNameSafe(NewPawn));
 }
 
+
+
 void UCT_InteractionSubsystem::ClearInteractionPawn()
 {
-    InteractionPawn = nullptr;
-
-    if (UWorld* World = GetWorld())
-    {
-        World->GetTimerManager().ClearTimer(FocusUpdateTimer);
-    }
-
-    FocusedInteraction = nullptr;
-    InteractionPawn = nullptr;
-
-    UE_LOG(LogTemp, Log,
-        TEXT("Interaction Pawn Cleared"));
+    SetInteractionPawn(nullptr);
 }
+
 
 
 void UCT_InteractionSubsystem::UpdateFocusedInteraction()
@@ -137,14 +209,21 @@ void UCT_InteractionSubsystem::UpdateFocusedInteraction()
         return;
     }
 
-    if (!InteractionPawn)
+
+    if (!IsValid(InteractionPawn.Get()))
     {
+        SetInteractionPawn(nullptr);
         return;
     }
 
-    UCT_InteractableComponent* NewFocus =
-        FindBestInteractable(InteractionPawn);
+    APawn* CurrentPawn = InteractionPawn.Get();
 
+    const FText PreviousPrompt = CurrentInteractionPrompt;
+    const bool bPreviouslyCanInteract = bCanInteract;
+
+
+    UCT_InteractableComponent* NewFocus =
+        FindBestInteractable(CurrentPawn);
   
 
     UCT_InteractableComponent* OldFocus = FocusedInteraction;
@@ -168,18 +247,18 @@ void UCT_InteractionSubsystem::UpdateFocusedInteraction()
             bCanInteract =
                 ICT_InteractableInterface::Execute_CanInteract(
                     Owner,
-                    InteractionPawn,
+                    CurrentPawn,
                     FailReason);
 
             CurrentInteractionPrompt =
                 ICT_InteractableInterface::Execute_GetInteractionPrompt(
                     Owner,
-                    InteractionPawn);
+                    CurrentPawn);
 
             CurrentInteractionPriority =
                 ICT_InteractableInterface::Execute_GetInteractionPriority(
                     Owner,
-                    InteractionPawn);
+                    CurrentPawn);
         }
     }
     if (NewFocus != OldFocus)
@@ -196,6 +275,18 @@ void UCT_InteractionSubsystem::UpdateFocusedInteraction()
 
         UE_LOG(LogTemp, Warning, TEXT("Broadcasting Focus Changed"));
     }
+
+    const bool bPromptChanged =
+        !CurrentInteractionPrompt.EqualTo(PreviousPrompt);
+
+    const bool bAvailabilityChanged =
+        bCanInteract != bPreviouslyCanInteract;
+
+    if (bPromptChanged || bAvailabilityChanged)
+    {
+        OnInteractionPresentationChanged.Broadcast();
+    }
+
 }
 
 bool UCT_InteractionSubsystem::TryInteract()
@@ -211,7 +302,7 @@ bool UCT_InteractionSubsystem::TryInteract()
         return false;
     }
 
-    if (!InteractionPawn)
+    if (!InteractionPawn.IsValid())
     {
         return false;
     }
@@ -221,7 +312,8 @@ bool UCT_InteractionSubsystem::TryInteract()
         return false;
     }
 
-    FocusedInteraction->ExecuteInteraction(InteractionPawn);
+    FocusedInteraction->ExecuteInteraction(
+        InteractionPawn.Get());
 
     return true;
 }
@@ -300,6 +392,7 @@ void UCT_InteractionSubsystem::ReleaseInteractionSuppression(
 }
 
 
+
 void UCT_InteractionSubsystem::RefreshInteractionSuppression()
 {
     const bool bShouldSuppress =
@@ -318,17 +411,38 @@ void UCT_InteractionSubsystem::RefreshInteractionSuppression()
         UCT_InteractableComponent* OldFocus =
             FocusedInteraction;
 
+        const FText PreviousPrompt =
+            CurrentInteractionPrompt;
+
+        const bool bPreviouslyCanInteract =
+            bCanInteract;
+
         FocusedInteraction = nullptr;
         bCanInteract = false;
         CurrentInteractionPrompt = FText::GetEmpty();
         CurrentInteractionPriority = 0;
 
+        // Preserve existing focus-change behavior.
         OnFocusedInteractableChanged.Broadcast(
             OldFocus,
             nullptr);
+
+        const bool bPromptChanged =
+            !CurrentInteractionPrompt.EqualTo(PreviousPrompt);
+
+        const bool bAvailabilityChanged =
+            bCanInteract != bPreviouslyCanInteract;
+
+        if (bPromptChanged || bAvailabilityChanged)
+        {
+            OnInteractionPresentationChanged.Broadcast();
+        }
     }
     else
     {
         UpdateFocusedInteraction();
+
+        // Ensure presentation listeners refresh after suppression ends.
+        OnInteractionPresentationChanged.Broadcast();
     }
 }

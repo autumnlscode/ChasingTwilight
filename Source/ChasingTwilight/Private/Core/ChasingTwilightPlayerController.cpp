@@ -8,6 +8,7 @@
 #include "Blueprint/UserWidget.h"
 #include "ChasingTwilight.h"
 #include "Widgets/Input/SVirtualJoystick.h"
+#include "Subsystems/CT_InteractionSubsystem.h"
 
 void AChasingTwilightPlayerController::BeginPlay()
 {
@@ -85,5 +86,39 @@ void AChasingTwilightPlayerController::SetDeveloperCursorEnabled(bool bEnabled)
 		FInputModeGameOnly InputMode;
 		SetIgnoreLookInput(false);
 		SetInputMode(InputMode);
+	}
+}
+
+
+void AChasingTwilightPlayerController::OnPossess(APawn* InPawn)
+{
+	Super::OnPossess(InPawn);
+	UE_LOG(LogTemp, Warning,
+		TEXT("CT OnPossess: %s"),
+		*GetNameSafe(InPawn));
+
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UCT_InteractionSubsystem* InteractionSubsystem =
+			GameInstance->GetSubsystem<UCT_InteractionSubsystem>())
+		{
+			InteractionSubsystem->SetInteractionPawn(InPawn);
+		}
+	}
+}
+
+void AChasingTwilightPlayerController::OnUnPossess()
+{
+	Super::OnUnPossess();
+	UE_LOG(LogTemp, Warning,
+		TEXT("CT OnUnPossess fired"));
+
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UCT_InteractionSubsystem* InteractionSubsystem =
+			GameInstance->GetSubsystem<UCT_InteractionSubsystem>())
+		{
+			InteractionSubsystem->SetInteractionPawn(nullptr);
+		}
 	}
 }

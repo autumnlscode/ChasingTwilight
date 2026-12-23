@@ -55,4 +55,9 @@ protected:
 	UFUNCTION(BlueprintCallable, Category="CT|Debug")
 	void SetDeveloperCursorEnabled(bool bEnabled);
 
+
+	virtual void OnPossess(APawn* InPawn) override;
+	virtual void OnUnPossess() override;
+
+
 };

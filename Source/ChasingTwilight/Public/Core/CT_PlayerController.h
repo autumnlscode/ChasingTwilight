@@ -102,6 +102,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CT|Debug")
 	void TestResolver();
 	
+protected:
+
+	virtual void OnPossess(APawn* InPawn) override;
+	virtual void OnUnPossess() override;
+
 
 private:
 

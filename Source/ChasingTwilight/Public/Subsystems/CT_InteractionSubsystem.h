@@ -17,6 +17,11 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
 	UCT_InteractableComponent*,
 	NewInteraction);
 
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(
+	FCT_OnInteractionPresentationChanged);
+
+
 UCLASS()
 class CHASINGTWILIGHT_API UCT_InteractionSubsystem : public UGameInstanceSubsystem
 {
@@ -38,6 +43,10 @@ public:
 	UPROPERTY(BlueprintAssignable)
 	FOnFocusedInteractableChanged
 		OnFocusedInteractableChanged;
+
+	UPROPERTY(BlueprintAssignable, Category = "CT|Interaction")
+	FCT_OnInteractionPresentationChanged
+		OnInteractionPresentationChanged;
 
 	UFUNCTION(BlueprintCallable, Category = "CT|Interaction")
 	void SetInteractionPawn(APawn* NewPawn);
@@ -90,8 +99,7 @@ private:
 
 	FTimerHandle FocusUpdateTimer;
 
-	UPROPERTY()
-	TObjectPtr<APawn> InteractionPawn = nullptr;
+	TWeakObjectPtr<APawn> InteractionPawn;
 
 	UPROPERTY()
 	bool bCanInteract = false;

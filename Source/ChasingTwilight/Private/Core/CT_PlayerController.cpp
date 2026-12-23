@@ -258,3 +258,31 @@ void ACT_PlayerController::TestResolver()
 		TEXT("Best Interaction: %s"),
 		*GetNameSafe(Result->GetOwner()));
 }
+
+void ACT_PlayerController::OnPossess(APawn* InPawn)
+{
+	Super::OnPossess(InPawn);
+
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UCT_InteractionSubsystem* InteractionSubsystem =
+			GameInstance->GetSubsystem<UCT_InteractionSubsystem>())
+		{
+			InteractionSubsystem->SetInteractionPawn(InPawn);
+		}
+	}
+}
+
+void ACT_PlayerController::OnUnPossess()
+{
+	Super::OnUnPossess();
+
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UCT_InteractionSubsystem* InteractionSubsystem =
+			GameInstance->GetSubsystem<UCT_InteractionSubsystem>())
+		{
+			InteractionSubsystem->SetInteractionPawn(nullptr);
+		}
+	}
+}
