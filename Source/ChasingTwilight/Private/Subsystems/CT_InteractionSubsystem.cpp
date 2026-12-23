@@ -48,6 +48,7 @@ UCT_InteractionRegistry* UCT_InteractionSubsystem::GetRegistry() const
 	return Registry;
 }
 
+
 UCT_InteractableComponent*
 UCT_InteractionSubsystem::FindBestInteractable(APawn* PlayerPawn) const
 {
@@ -57,52 +58,84 @@ UCT_InteractionSubsystem::FindBestInteractable(APawn* PlayerPawn) const
     //V4 Add Priority - Distance + Angle + Priority
     //V5 Add Trace Bonus - Distance + Angle + Priority + Trace Hit
     
-
-
-    if (!PlayerPawn || !Registry)
+    if (!IsValid(PlayerPawn) || !Registry)
     {
         return nullptr;
     }
 
     Registry->CleanupInvalidInteractables();
 
+    // Initial tuning values. Revisit after gameplay testing.
+    constexpr float PriorityWeight = 100.0f;
+    constexpr float ScoreTieTolerance = 5.0f;
+
     UCT_InteractableComponent* Best = nullptr;
-    float BestDistance = TNumericLimits<float>::Max();
+    float BestScore = -TNumericLimits<float>::Max();
 
     for (const TWeakObjectPtr<UCT_InteractableComponent>& Entry :
         Registry->GetInteractables())
     {
         UCT_InteractableComponent* Interactable = Entry.Get();
 
-        if (!Interactable)
+
+        
+
+
+        if (!IsValid(Interactable) ||
+            !Interactable->IsInteractionEnabled())
         {
             continue;
         }
 
-        if (!Interactable->IsInteractionEnabled())
-        {
-            continue;
-        }
+        const float Distance = FVector::Distance(
+            PlayerPawn->GetActorLocation(),
+            Interactable->GetInteractionLocation());
 
-        const float Distance =
-            FVector::Distance(
-                PlayerPawn->GetActorLocation(),
-                Interactable->GetInteractionLocation());
-
+        
         if (Distance > Interactable->GetInteractionRadius())
         {
             continue;
         }
 
-        if (Distance < BestDistance)
+        AActor* Owner = Interactable->GetOwner();
+
+        
+
+        if (!IsValid(Owner) ||
+            !Owner->Implements<UCT_InteractableInterface>())
         {
-            BestDistance = Distance;
+            continue;
+        }
+
+        // Do not filter on CanInteract.
+        // Unavailable interactions may still provide useful prompts.
+        const int32 Priority =
+            ICT_InteractableInterface::Execute_GetInteractionPriority(
+                Owner, PlayerPawn);
+
+        const float Score =
+            static_cast<float>(Priority) * PriorityWeight - Distance;
+
+        if (!Best || Score > BestScore + ScoreTieTolerance)
+        {
             Best = Interactable;
+            BestScore = Score;
+        }
+        else if (FMath::Abs(Score - BestScore) <= ScoreTieTolerance)
+        {
+            // Prefer the existing focus when scores are effectively tied.
+            if (Interactable == FocusedInteraction &&
+                Best != FocusedInteraction)
+            {
+                Best = Interactable;
+                BestScore = Score;
+            }
         }
     }
 
     return Best;
 }
+
 
 UCT_InteractableComponent*
 UCT_InteractionSubsystem::GetFocusedInteraction() const
@@ -187,9 +220,7 @@ void UCT_InteractionSubsystem::SetInteractionPawn(APawn* NewPawn)
         }
     }
 
-    UE_LOG(LogTemp, Log,
-        TEXT("Interaction Pawn Set: %s"),
-        *GetNameSafe(NewPawn));
+   
 }
 
 
@@ -224,7 +255,8 @@ void UCT_InteractionSubsystem::UpdateFocusedInteraction()
 
     UCT_InteractableComponent* NewFocus =
         FindBestInteractable(CurrentPawn);
-  
+
+     
 
     UCT_InteractableComponent* OldFocus = FocusedInteraction;
 
@@ -250,6 +282,7 @@ void UCT_InteractionSubsystem::UpdateFocusedInteraction()
                     CurrentPawn,
                     FailReason);
 
+
             CurrentInteractionPrompt =
                 ICT_InteractableInterface::Execute_GetInteractionPrompt(
                     Owner,
@@ -259,21 +292,19 @@ void UCT_InteractionSubsystem::UpdateFocusedInteraction()
                 ICT_InteractableInterface::Execute_GetInteractionPriority(
                     Owner,
                     CurrentPawn);
+
+            
         }
     }
     if (NewFocus != OldFocus)
     {
 
-        UE_LOG(LogTemp, Log,
-            TEXT("Focus Changed: %s -> %s"),
-            *GetNameSafe(OldFocus ? OldFocus->GetOwner() : nullptr),
-            *GetNameSafe(NewFocus ? NewFocus->GetOwner() : nullptr));
-
+        
         OnFocusedInteractableChanged.Broadcast(
             OldFocus,
             NewFocus);
 
-        UE_LOG(LogTemp, Warning, TEXT("Broadcasting Focus Changed"));
+        
     }
 
     const bool bPromptChanged =
@@ -378,11 +409,7 @@ void UCT_InteractionSubsystem::ReleaseInteractionSuppression(
     const int32 Removed =
         ActiveSuppressionHandles.Remove(Handle);
 
-    UE_LOG(LogTemp, Warning,
-        TEXT("SUPPRESSION RELEASE: Handle=%d Removed=%d Active=%d"),
-        Handle,
-        Removed,
-        ActiveSuppressionHandles.Num());
+    
 
     if (Removed > 0)
     {
