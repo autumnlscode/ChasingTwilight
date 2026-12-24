@@ -3,6 +3,7 @@
 
 #include "Engine/World.h"
 #include "Math/UnrealMathUtility.h"
+#include "Combat/Recovery/CT_RecoverySourceComponent.h"
 
 UCT_RecoveryComponent::UCT_RecoveryComponent()
 {
@@ -15,6 +16,103 @@ void UCT_RecoveryComponent::BeginPlay()
 {
     Super::BeginPlay();
 }
+
+
+void UCT_RecoveryComponent::EndPlay(
+    const EEndPlayReason::Type EndPlayReason
+)
+{
+    UnbindRecoverySource();
+    RecoverySource = nullptr;
+
+    Super::EndPlay(EndPlayReason);
+}
+
+void UCT_RecoveryComponent::UnbindRecoverySource()
+{
+    if (IsValid(RecoverySource.Get()))
+    {
+        RecoverySource->OnSourceInvalidated.RemoveDynamic(
+            this,
+            &UCT_RecoveryComponent::HandleRecoverySourceInvalidated
+        );
+    }
+}
+
+bool UCT_RecoveryComponent::AssignRecoverySource(
+    UCT_RecoverySourceComponent* NewSource
+)
+{
+    if (NewSource && !IsValid(NewSource))
+    {
+        return false;
+    }
+
+    if (RecoverySource.Get() == NewSource)
+    {
+        return true;
+    }
+
+    // Do not allow source swapping during an active attempt.
+    if (Phase == ECT_RecoveryPhase::Recovering ||
+        Phase == ECT_RecoveryPhase::PendingResolution)
+    {
+        return false;
+    }
+
+    UnbindRecoverySource();
+    RecoverySource = NewSource;
+    bHasAssignedSourceDependency = (NewSource != nullptr);
+
+    if (IsValid(RecoverySource.Get()))
+    {
+        RecoverySource->OnSourceInvalidated.AddUniqueDynamic(
+            this,
+            &UCT_RecoveryComponent::HandleRecoverySourceInvalidated
+        );
+    }
+
+    return true;
+}
+
+
+bool UCT_RecoveryComponent::CanBeginRecoveryFromSource() const
+{
+    if (!bHasAssignedSourceDependency)
+    {
+        return true;
+    }
+
+    return IsValid(RecoverySource.Get()) &&
+        RecoverySource->IsSourceValid();
+}
+
+
+
+void UCT_RecoveryComponent::HandleRecoverySourceInvalidated()
+{
+    if (Phase != ECT_RecoveryPhase::Recovering)
+    {
+        return;
+    }
+
+    if (!bAttemptHasSource ||
+        AttemptSourceMode != ECT_RecoverySourceMode::Sustaining)
+    {
+        return;
+    }
+
+    if (!IsActiveSustainingSourceValid())
+    {
+        UE_LOG(LogTemp, Log,
+            TEXT("Recovery: Active sustaining source lost on %s"),
+            *GetNameSafe(GetOwner()));
+
+        FinalizeInterrupted();
+    }
+}
+
+
 
 bool UCT_RecoveryComponent::IsConfigValid() const
 {
@@ -98,16 +196,20 @@ bool UCT_RecoveryComponent::BeginRecovery()
         return false;
     }
 
-    if (RemainingOpportunities <= 0
-        || !IsConfigValid())
+    if (RemainingOpportunities <= 0 ||
+        !IsConfigValid() ||
+        !CanBeginRecoveryFromSource())
     {
         return false;
     }
+
 
     --RemainingOpportunities;
     ++AttemptId;
 
     Disruption = 0.0f;
+
+    CaptureAttemptSource();
 
     RecoveryDeadline =
         GetRecoveryTime() + Config.DurationSeconds;
@@ -201,6 +303,7 @@ void UCT_RecoveryComponent::FinalizeCompleted()
         AttemptId);
 }
 
+
 void UCT_RecoveryComponent::EvaluateRecoveryDeadline()
 {
     if (Phase != ECT_RecoveryPhase::Recovering)
@@ -208,11 +311,20 @@ void UCT_RecoveryComponent::EvaluateRecoveryDeadline()
         return;
     }
 
+    // A sustaining source must still be valid.
+    if (!IsActiveSustainingSourceValid())
+    {
+        FinalizeInterrupted();
+        return;
+    }
+
+
     if (GetRecoveryTime() >= RecoveryDeadline)
     {
         FinalizeCompleted();
     }
 }
+
 
 void UCT_RecoveryComponent::TickComponent(
     float DeltaTime,
@@ -224,4 +336,35 @@ void UCT_RecoveryComponent::TickComponent(
     );
 
     EvaluateRecoveryDeadline();
+}
+
+void UCT_RecoveryComponent::CaptureAttemptSource()
+{
+    AttemptSource = RecoverySource.Get();
+    bAttemptHasSource = IsValid(RecoverySource.Get());
+
+    if (bAttemptHasSource)
+    {
+        AttemptSourceMode = RecoverySource->SourceMode;
+    }
+}
+
+void UCT_RecoveryComponent::ClearAttemptSource()
+{
+    AttemptSource.Reset();
+    bAttemptHasSource = false;
+}
+
+bool UCT_RecoveryComponent::IsActiveSustainingSourceValid() const
+{
+    if (!bAttemptHasSource ||
+        AttemptSourceMode != ECT_RecoverySourceMode::Sustaining)
+    {
+        return true;
+    }
+
+    const UCT_RecoverySourceComponent* Source =
+        AttemptSource.Get();
+
+    return IsValid(Source) && Source->IsSourceValid();
 }

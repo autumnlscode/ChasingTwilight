@@ -3,7 +3,11 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Templates/Function.h"
+#include "Combat/Recovery/CT_RecoverySourceComponent.h"
 #include "CT_RecoveryComponent.generated.h"
+
+
+class UCT_RecoverySourceComponent;
 
 UENUM(BlueprintType)
 enum class ECT_RecoveryPhase : uint8
@@ -132,6 +136,24 @@ public:
     void SetTestClock(TFunction<double()> InClock);
     void ClearTestClock();
 
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Source")
+    bool AssignRecoverySource(
+        UCT_RecoverySourceComponent* NewSource
+    );
+
+    UFUNCTION(BlueprintPure, Category = "Recovery|Source")
+    UCT_RecoverySourceComponent* GetRecoverySource() const
+    {
+        return RecoverySource.Get();
+    }
+
+    virtual void EndPlay(
+        const EEndPlayReason::Type EndPlayReason
+    ) override;
+
+    bool bHasAssignedSourceDependency = false;
+
 private:
     UPROPERTY(VisibleInstanceOnly, Category = "Recovery|State")
     ECT_RecoveryPhase Phase = ECT_RecoveryPhase::Inactive;
@@ -154,4 +176,30 @@ private:
     void ChangePhase(ECT_RecoveryPhase NewPhase);
     void FinalizeInterrupted();
     void FinalizeCompleted();
+
+
+
+    UPROPERTY()
+    TObjectPtr<UCT_RecoverySourceComponent> RecoverySource = nullptr;
+
+    UFUNCTION()
+    void HandleRecoverySourceInvalidated();
+
+    void UnbindRecoverySource();
+    bool CanBeginRecoveryFromSource() const;
+
+
+    UPROPERTY()
+    TWeakObjectPtr<UCT_RecoverySourceComponent>
+        AttemptSource;
+
+    ECT_RecoverySourceMode AttemptSourceMode =
+        ECT_RecoverySourceMode::Sustaining;
+
+    bool bAttemptHasSource = false;
+
+    void CaptureAttemptSource();
+    void ClearAttemptSource();
+    bool IsActiveSustainingSourceValid() const;
+
 };
