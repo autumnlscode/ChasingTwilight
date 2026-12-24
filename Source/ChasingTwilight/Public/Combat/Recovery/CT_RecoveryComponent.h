@@ -1,0 +1,157 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "Templates/Function.h"
+#include "CT_RecoveryComponent.generated.h"
+
+UENUM(BlueprintType)
+enum class ECT_RecoveryPhase : uint8
+{
+    Inactive,
+    Incapacitated,
+    Recovering,
+    PendingResolution,
+    Interrupted,
+    Completed
+};
+
+USTRUCT(BlueprintType)
+struct FCT_RecoveryConfig
+{
+    GENERATED_BODY()
+
+    // Zero means unconfigured, not an approved gameplay value.
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Recovery")
+    int32 MaxOpportunities = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Recovery")
+    float DurationSeconds = 0.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Recovery")
+    float DisruptionThreshold = 0.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Recovery")
+    float HealthRestoration = 0.0f;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
+    FCT_OnRecoveryPhaseChanged,
+    ECT_RecoveryPhase, NewPhase
+);
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
+    FCT_OnRecoveryDisruptionChanged,
+    float, NewDisruption
+);
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
+    FCT_OnRecoveryCompleted,
+    float, HealthToRestore
+);
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(
+    FCT_OnRecoveryInterrupted
+);
+
+UCLASS(ClassGroup = (Combat), meta = (BlueprintSpawnableComponent))
+class CHASINGTWILIGHT_API UCT_RecoveryComponent
+    : public UActorComponent
+{
+    GENERATED_BODY()
+
+public:
+    UCT_RecoveryComponent();
+
+    virtual void BeginPlay() override;
+
+    virtual void TickComponent(
+        float DeltaTime,
+        ELevelTick TickType,
+        FActorComponentTickFunction* ThisTickFunction
+    ) override;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Recovery")
+    FCT_RecoveryConfig Config;
+
+    UPROPERTY(BlueprintAssignable, Category = "Recovery|Events")
+    FCT_OnRecoveryPhaseChanged OnPhaseChanged;
+
+    UPROPERTY(BlueprintAssignable, Category = "Recovery|Events")
+    FCT_OnRecoveryDisruptionChanged OnDisruptionChanged;
+
+    UPROPERTY(BlueprintAssignable, Category = "Recovery|Events")
+    FCT_OnRecoveryCompleted OnRecoveryCompleted;
+
+    UPROPERTY(BlueprintAssignable, Category = "Recovery|Events")
+    FCT_OnRecoveryInterrupted OnRecoveryInterrupted;
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery")
+    bool InitializeIncapacitated();
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery")
+    bool BeginRecovery();
+
+    // Debug/prototype entry point only.
+    // Production callers must supply validated combat effects.
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Debug")
+    bool DebugAddDisruption(float Amount);
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Debug")
+    bool DebugInterrupt();
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Debug")
+    void EvaluateRecoveryDeadline();
+
+    UFUNCTION(BlueprintPure, Category = "Recovery")
+    ECT_RecoveryPhase GetPhase() const
+    {
+        return Phase;
+    }
+
+    UFUNCTION(BlueprintPure, Category = "Recovery")
+    int32 GetRemainingOpportunities() const
+    {
+        return RemainingOpportunities;
+    }
+
+    UFUNCTION(BlueprintPure, Category = "Recovery")
+    float GetDisruption() const
+    {
+        return Disruption;
+    }
+
+    UFUNCTION(BlueprintPure, Category = "Recovery")
+    int32 GetAttemptId() const
+    {
+        return AttemptId;
+    }
+
+    // C++ test seam. Not exposed to Blueprint.
+    void SetTestClock(TFunction<double()> InClock);
+    void ClearTestClock();
+
+private:
+    UPROPERTY(VisibleInstanceOnly, Category = "Recovery|State")
+    ECT_RecoveryPhase Phase = ECT_RecoveryPhase::Inactive;
+
+    UPROPERTY(VisibleInstanceOnly, Category = "Recovery|State")
+    int32 RemainingOpportunities = 0;
+
+    UPROPERTY(VisibleInstanceOnly, Category = "Recovery|State")
+    int32 AttemptId = 0;
+
+    UPROPERTY(VisibleInstanceOnly, Category = "Recovery|State")
+    float Disruption = 0.0f;
+
+    double RecoveryDeadline = 0.0;
+
+    TFunction<double()> TestClock;
+
+    double GetRecoveryTime() const;
+    bool IsConfigValid() const;
+    void ChangePhase(ECT_RecoveryPhase NewPhase);
+    void FinalizeInterrupted();
+    void FinalizeCompleted();
+};
