@@ -91,7 +91,8 @@ bool UCT_RecoveryComponent::CanBeginRecoveryFromSource() const
 
 void UCT_RecoveryComponent::HandleRecoverySourceInvalidated()
 {
-    if (Phase != ECT_RecoveryPhase::Recovering)
+    if (Phase != ECT_RecoveryPhase::Recovering &&
+        Phase != ECT_RecoveryPhase::PendingResolution)
     {
         return;
     }
@@ -225,10 +226,13 @@ bool UCT_RecoveryComponent::BeginRecovery()
     return true;
 }
 
+
 bool UCT_RecoveryComponent::DebugAddDisruption(
-    float Amount)
+    float Amount
+)
 {
-    if (Phase != ECT_RecoveryPhase::Recovering)
+    if (Phase != ECT_RecoveryPhase::Recovering &&
+        Phase != ECT_RecoveryPhase::PendingResolution)
     {
         return false;
     }
@@ -238,16 +242,38 @@ bool UCT_RecoveryComponent::DebugAddDisruption(
         return false;
     }
 
-    // Reject late events in this preliminary evaluator.
-    // Exact-boundary batching is implemented in a later pass.
-    if (GetRecoveryTime() > RecoveryDeadline)
+    if (!IsActiveSustainingSourceValid())
+    {
+        FinalizeInterrupted();
+        return false;
+    }
+
+    const double Now = GetRecoveryTime();
+
+    // Ordinary attacks cannot use a specialized
+    // reservation to gain late interruption eligibility.
+    if (Now > RecoveryDeadline)
     {
         EvaluateRecoveryDeadline();
         return false;
     }
 
-    Disruption += Amount;
+    const float NewDisruption = Disruption + Amount;
+
+    if (!FMath::IsFinite(NewDisruption))
+    {
+        return false;
+    }
+
+    Disruption = NewDisruption;
+
     OnDisruptionChanged.Broadcast(Disruption);
+
+    if (Phase != ECT_RecoveryPhase::Recovering &&
+        Phase != ECT_RecoveryPhase::PendingResolution)
+    {
+        return true;
+    }
 
     if (Disruption >= Config.DisruptionThreshold)
     {
@@ -256,6 +282,7 @@ bool UCT_RecoveryComponent::DebugAddDisruption(
 
     return true;
 }
+
 
 bool UCT_RecoveryComponent::DebugInterrupt()
 {
@@ -270,7 +297,8 @@ bool UCT_RecoveryComponent::DebugInterrupt()
 
 void UCT_RecoveryComponent::FinalizeInterrupted()
 {
-    if (Phase != ECT_RecoveryPhase::Recovering)
+    if (Phase != ECT_RecoveryPhase::Recovering &&
+        Phase != ECT_RecoveryPhase::PendingResolution)
     {
         return;
     }
@@ -285,7 +313,8 @@ void UCT_RecoveryComponent::FinalizeInterrupted()
 
 void UCT_RecoveryComponent::FinalizeCompleted()
 {
-    if (Phase != ECT_RecoveryPhase::Recovering)
+    if (Phase != ECT_RecoveryPhase::Recovering &&
+        Phase != ECT_RecoveryPhase::PendingResolution)
     {
         return;
     }
@@ -306,23 +335,46 @@ void UCT_RecoveryComponent::FinalizeCompleted()
 
 void UCT_RecoveryComponent::EvaluateRecoveryDeadline()
 {
+    if (Phase == ECT_RecoveryPhase::PendingResolution)
+    {
+        EvaluatePendingResolution();
+        return;
+    }
+
     if (Phase != ECT_RecoveryPhase::Recovering)
     {
         return;
     }
 
-    // A sustaining source must still be valid.
+    // A sustaining source may invalidate recovery
+    // even before the deadline.
     if (!IsActiveSustainingSourceValid())
     {
         FinalizeInterrupted();
         return;
     }
 
+    const double Now = GetRecoveryTime();
 
-    if (GetRecoveryTime() >= RecoveryDeadline)
+    ExpireOverdueReservations(Now);
+
+    if (Now < RecoveryDeadline)
     {
-        FinalizeCompleted();
+        return;
     }
+
+    if (HasEligibleActiveReservations(Now))
+    {
+        ChangePhase(ECT_RecoveryPhase::PendingResolution);
+
+        UE_LOG(LogTemp, Log,
+            TEXT("Recovery: Attempt %d entered PendingResolution"),
+            AttemptId);
+
+        return;
+    }
+
+    FinalizeCompleted();
 }
 
 
@@ -367,4 +419,330 @@ bool UCT_RecoveryComponent::IsActiveSustainingSourceValid() const
         AttemptSource.Get();
 
     return IsValid(Source) && Source->IsSourceValid();
+}
+
+FCT_InterruptionReservation*
+UCT_RecoveryComponent::FindReservationMutable(
+    int32 ReservationId
+)
+{
+    return Reservations.FindByPredicate(
+        [ReservationId](const FCT_InterruptionReservation& Entry)
+        {
+            return Entry.ReservationId == ReservationId;
+        }
+    );
+}
+
+const FCT_InterruptionReservation*
+UCT_RecoveryComponent::FindReservationInternal(
+    int32 ReservationId
+) const
+{
+    return Reservations.FindByPredicate(
+        [ReservationId](const FCT_InterruptionReservation& Entry)
+        {
+            return Entry.ReservationId == ReservationId;
+        }
+    );
+}
+
+bool UCT_RecoveryComponent::DebugCreateReservation(
+    float LifetimeSeconds,
+    int32& OutReservationId
+)
+{
+    OutReservationId = INDEX_NONE;
+
+    if (Phase != ECT_RecoveryPhase::Recovering)
+    {
+        return false;
+    }
+
+    if (!FMath::IsFinite(LifetimeSeconds) ||
+        LifetimeSeconds <= 0.0f)
+    {
+        return false;
+    }
+
+    const double Now = GetRecoveryTime();
+
+    // Commitment after the deadline is ineligible.
+    // Exact-deadline commitment remains eligible.
+    if (Now > RecoveryDeadline)
+    {
+        return false;
+    }
+
+    // Prevent allocation after ID exhaustion.
+    if (NextReservationId <= 0 ||
+        NextReservationId == MAX_int32)
+    {
+        return false;
+    }
+
+    FCT_InterruptionReservation Entry;
+    Entry.ReservationId = NextReservationId++;
+    Entry.RecoveryAttemptId = AttemptId;
+    Entry.State = ECT_ReservationState::Active;
+    Entry.CommitmentTime = Now;
+    Entry.ExpirationTime =
+        Now + static_cast<double>(LifetimeSeconds);
+
+    Reservations.Add(Entry);
+
+    OutReservationId = Entry.ReservationId;
+
+    UE_LOG(LogTemp, Log,
+        TEXT("Recovery: Reservation %d created for attempt %d"),
+        Entry.ReservationId,
+        Entry.RecoveryAttemptId);
+
+    return true;
+}
+
+bool UCT_RecoveryComponent::DebugCancelReservation(
+    int32 ReservationId
+)
+{
+    FCT_InterruptionReservation* Entry =
+        FindReservationMutable(ReservationId);
+
+    if (Phase != ECT_RecoveryPhase::Recovering &&
+        Phase != ECT_RecoveryPhase::PendingResolution)
+    {
+        return false;
+    }
+
+    if (!Entry)
+    {
+        return false;
+    }
+
+
+    if (Entry->RecoveryAttemptId != AttemptId ||
+        Entry->State != ECT_ReservationState::Active)
+    {
+        return false;
+    }
+
+    Entry->State = ECT_ReservationState::Cancelled;
+
+    UE_LOG(LogTemp, Log,
+        TEXT("Recovery: Reservation %d cancelled"),
+        ReservationId);
+
+    if (Phase == ECT_RecoveryPhase::PendingResolution)
+    {
+        EvaluatePendingResolution();
+    }
+    return true;
+}
+
+bool UCT_RecoveryComponent::GetReservation(
+    int32 ReservationId,
+    FCT_InterruptionReservation& OutReservation
+) const
+{
+    const FCT_InterruptionReservation* Entry =
+        FindReservationInternal(ReservationId);
+
+    if (!Entry)
+    {
+        return false;
+    }
+
+    OutReservation = *Entry;
+    return true;
+}
+
+int32 UCT_RecoveryComponent::GetActiveReservationCount() const
+{
+    int32 Count = 0;
+
+    for (const FCT_InterruptionReservation& Entry : Reservations)
+    {
+        if (Entry.RecoveryAttemptId == AttemptId &&
+            Entry.State == ECT_ReservationState::Active)
+        {
+            ++Count;
+        }
+    }
+
+    return Count;
+}
+
+bool UCT_RecoveryComponent::HasEligibleActiveReservations(
+    double Now
+) const
+{
+    for (const FCT_InterruptionReservation& Entry : Reservations)
+    {
+        if (Entry.RecoveryAttemptId != AttemptId)
+        {
+            continue;
+        }
+
+        if (Entry.State != ECT_ReservationState::Active)
+        {
+            continue;
+        }
+
+        // Exact expiration remains eligible until
+        // boundary arbitration is implemented.
+        if (Now <= Entry.ExpirationTime)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void UCT_RecoveryComponent::ExpireOverdueReservations(
+    double Now
+)
+{
+    for (FCT_InterruptionReservation& Entry : Reservations)
+    {
+        if (Entry.RecoveryAttemptId != AttemptId ||
+            Entry.State != ECT_ReservationState::Active)
+        {
+            continue;
+        }
+
+        if (Now > Entry.ExpirationTime)
+        {
+            Entry.State = ECT_ReservationState::Expired;
+
+            UE_LOG(LogTemp, Log,
+                TEXT("Recovery: Reservation %d expired"),
+                Entry.ReservationId);
+        }
+    }
+}
+
+void UCT_RecoveryComponent::EvaluatePendingResolution()
+{
+    if (Phase != ECT_RecoveryPhase::PendingResolution)
+    {
+        return;
+    }
+
+    // Sustaining source validity remains mandatory.
+    if (!IsActiveSustainingSourceValid())
+    {
+        FinalizeInterrupted();
+        return;
+    }
+
+    const double Now = GetRecoveryTime();
+
+    ExpireOverdueReservations(Now);
+
+    if (!HasEligibleActiveReservations(Now))
+    {
+        FinalizeCompleted();
+    }
+}
+double UCT_RecoveryComponent::GetDebugGameplayTime() const
+{
+    return GetRecoveryTime();
+}
+
+
+bool UCT_RecoveryComponent::DebugResolveReservedEffect(
+    int32 ReservationId,
+    float DisruptionAmount
+)
+{
+    // Effects may resolve while recovering or pending.
+    if (Phase != ECT_RecoveryPhase::Recovering &&
+        Phase != ECT_RecoveryPhase::PendingResolution)
+    {
+        return false;
+    }
+
+    // Reject invalid disruption amounts.
+    if (!FMath::IsFinite(DisruptionAmount) ||
+        DisruptionAmount <= 0.0f)
+    {
+        return false;
+    }
+
+    // Preserve sustaining-source dependency.
+    if (!IsActiveSustainingSourceValid())
+    {
+        FinalizeInterrupted();
+        return false;
+    }
+
+    FCT_InterruptionReservation* Entry =
+        FindReservationMutable(ReservationId);
+
+    if (!Entry ||
+        Entry->RecoveryAttemptId != AttemptId ||
+        Entry->State != ECT_ReservationState::Active)
+    {
+        return false;
+    }
+
+    const double Now = GetRecoveryTime();
+
+    // An effect exactly at expiration is eligible.
+    // An effect after expiration is not.
+    if (Now > Entry->ExpirationTime)
+    {
+        Entry->State = ECT_ReservationState::Expired;
+
+        if (Phase == ECT_RecoveryPhase::PendingResolution)
+        {
+            EvaluatePendingResolution();
+        }
+
+        return false;
+    }
+
+    // Mark resolved before broadcasting any events.
+    // This prevents the same reservation from applying twice.
+    Entry->State = ECT_ReservationState::Resolved;
+
+    const float NewDisruption =
+        Disruption + DisruptionAmount;
+
+    // Avoid introducing an infinite accumulated value.
+    if (!FMath::IsFinite(NewDisruption))
+    {
+        Entry->State = ECT_ReservationState::Active;
+        return false;
+    }
+
+    Disruption = NewDisruption;
+
+    UE_LOG(LogTemp, Log,
+        TEXT("Recovery: Reservation %d resolved, disruption %.2f"),
+        ReservationId,
+        Disruption);
+
+    OnDisruptionChanged.Broadcast(Disruption);
+
+    // Event listeners may have changed the phase.
+    if (Phase != ECT_RecoveryPhase::Recovering &&
+        Phase != ECT_RecoveryPhase::PendingResolution)
+    {
+        return true;
+    }
+
+    if (Disruption >= Config.DisruptionThreshold)
+    {
+        FinalizeInterrupted();
+        return true;
+    }
+
+    if (Phase == ECT_RecoveryPhase::PendingResolution)
+    {
+        EvaluatePendingResolution();
+    }
+
+    return true;
 }

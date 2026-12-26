@@ -4,6 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "Templates/Function.h"
 #include "Combat/Recovery/CT_RecoverySourceComponent.h"
+#include "Combat/Recovery/CT_RecoveryReservationTypes.h"
 #include "CT_RecoveryComponent.generated.h"
 
 
@@ -154,6 +155,36 @@ public:
 
     bool bHasAssignedSourceDependency = false;
 
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Reservation")
+    bool DebugCreateReservation(
+        float LifetimeSeconds,
+        int32& OutReservationId
+    );
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Reservation")
+    bool DebugCancelReservation(
+        int32 ReservationId
+    );
+
+    UFUNCTION(BlueprintPure, Category = "Recovery|Reservation")
+    bool GetReservation(
+        int32 ReservationId,
+        FCT_InterruptionReservation& OutReservation
+    ) const;
+
+    UFUNCTION(BlueprintPure, Category = "Recovery|Reservation")
+    int32 GetActiveReservationCount() const;
+
+    UFUNCTION(BlueprintPure, Category = "Recovery|Debug")
+    double GetDebugGameplayTime() const;
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Reservation|Debug")
+    bool DebugResolveReservedEffect(
+        int32 ReservationId,
+        float DisruptionAmount
+    );
+
+
 private:
     UPROPERTY(VisibleInstanceOnly, Category = "Recovery|State")
     ECT_RecoveryPhase Phase = ECT_RecoveryPhase::Inactive;
@@ -201,5 +232,26 @@ private:
     void CaptureAttemptSource();
     void ClearAttemptSource();
     bool IsActiveSustainingSourceValid() const;
+
+
+    UPROPERTY(Transient)
+    TArray<FCT_InterruptionReservation> Reservations;
+
+    int32 NextReservationId = 1;
+
+    FCT_InterruptionReservation* FindReservationMutable(
+        int32 ReservationId
+    );
+
+    const FCT_InterruptionReservation* FindReservationInternal(
+        int32 ReservationId
+    ) const;
+
+
+    bool HasEligibleActiveReservations(double Now) const;
+
+    void ExpireOverdueReservations(double Now);
+
+    void EvaluatePendingResolution();
 
 };
