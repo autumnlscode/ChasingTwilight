@@ -5,6 +5,7 @@
 #include "Templates/Function.h"
 #include "Combat/Recovery/CT_RecoverySourceComponent.h"
 #include "Combat/Recovery/CT_RecoveryReservationTypes.h"
+#include "Combat/Recovery/CT_RecoveryArbitrationTypes.h"
 #include "CT_RecoveryComponent.generated.h"
 
 
@@ -66,10 +67,16 @@ class CHASINGTWILIGHT_API UCT_RecoveryComponent
 {
     GENERATED_BODY()
 
+protected:
+    
+    virtual void BeginPlay() override;
+
+    virtual void EndPlay(
+        const EEndPlayReason::Type EndPlayReason) override;
+
 public:
     UCT_RecoveryComponent();
-
-    virtual void BeginPlay() override;
+        
 
     virtual void TickComponent(
         float DeltaTime,
@@ -149,10 +156,6 @@ public:
         return RecoverySource.Get();
     }
 
-    virtual void EndPlay(
-        const EEndPlayReason::Type EndPlayReason
-    ) override;
-
     bool bHasAssignedSourceDependency = false;
 
     UFUNCTION(BlueprintCallable, Category = "Recovery|Reservation")
@@ -183,6 +186,70 @@ public:
         int32 ReservationId,
         float DisruptionAmount
     );
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Arbitration|Debug")
+    void DebugTestArbitrationOrdering();
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Arbitration|Debug")
+    bool DebugQueueReservationCancellation(
+        int32 ReservationId);
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Arbitration|Debug")
+    bool DebugQueueReservedEffect(
+        int32 ReservationId,
+        float DisruptionAmount);
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Arbitration|Debug")
+    void DebugFlushReservationArbitration();
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Arbitration|Debug")
+    bool DebugOpenArbitrationWindow();
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Arbitration|Debug")
+    bool DebugCloseArbitrationWindow();
+
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Arbitration|Debug")
+    bool DebugTestPreCommitmentRejection(int32 ReservationId);
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Arbitration|Debug")
+    bool DebugTestPreCommitmentCancellation(int32 ReservationId);
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Arbitration|Debug")
+    bool DebugEnableManualArbitrationBarrier();
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Arbitration|Debug")
+    bool DebugOpenManualArbitrationBarrier();
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Arbitration|Debug")
+    bool DebugCloseManualArbitrationBarrier();
+
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Arbitration|Debug")
+    bool DebugQueueReservationCreation(
+        float LifetimeSeconds);
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Arbitration|Debug")
+    bool DebugQueueOrdinaryDisruption(
+        float Amount);
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Debug|Clock")
+    bool DebugEnableFixedClock(double InitialTime);
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Debug|Clock")
+    bool DebugSetFixedClockTime(double NewTime);
+
+    UFUNCTION(BlueprintCallable, Category = "Recovery|Debug|Clock")
+    void DebugDisableFixedClock();
+
+    bool ReceiveCombatArbitrationEvent(
+        const FCT_RecoveryArbitrationEvent& Event);
+
+    int32 GetRecoveryAttemptId() const
+    {
+        return AttemptId;
+    }
+
 
 
 private:
@@ -253,5 +320,82 @@ private:
     void ExpireOverdueReservations(double Now);
 
     void EvaluatePendingResolution();
+
+    bool CancelActiveReservation(int32 ReservationId);
+
+    void CancelOutstandingReservations();
+
+    void ReconcileReservationExpirations();
+
+    static int32 GetArbitrationPriority(
+        ECT_RecoveryEventType Type);
+
+    static bool IsArbitrationEventEarlier(
+        const FCT_RecoveryArbitrationEvent& A,
+        const FCT_RecoveryArbitrationEvent& B);
+
+    TArray<FCT_RecoveryArbitrationEvent> PendingArbitrationEvents;
+
+    int64 NextArbitrationSequence = 1;
+
+    bool bIsFlushingArbitration = false;
+
+    bool QueueReservationEvent(
+        ECT_RecoveryEventType Type,
+        int32 ReservationId,
+        float DisruptionAmount);
+
+    void ProcessArbitrationEvent(
+        const FCT_RecoveryArbitrationEvent& Event);
+
+    bool bArbitrationWindowOpen = false;
+
+    double ArbitrationWindowTime = 0.0;
+
+    uint64 ArbitrationWindowFrame = 0;
+
+    bool IsArbitrationWindowCurrent() const;
+
+    void ResetArbitrationWindow();
+
+
+    bool ResolveReservedEffectAtTime(
+        int32 ReservationId,
+        float DisruptionAmount,
+        double EffectTime);
+
+    bool CancelActiveReservationAtTime(
+        int32 ReservationId,
+        double CancellationTime);
+
+    bool bDeadlineEvaluationDeferred = false;
+
+    void RequestRecoveryDeadlineEvaluation();
+
+    void FlushDeferredDeadlineEvaluation();
+
+    bool bDeadlineReadyForArbitration = false;
+
+    void MarkDeadlineReadyForArbitration();
+
+    void ResolveDeadlineAfterArbitration();
+
+    bool bManualArbitrationBarrierEnabled = false;
+
+    bool bManualArbitrationBarrierOpen = false;
+
+    void EvaluateAfterArbitrationBarrier();
+
+    bool CreateReservationAtTime(
+        float LifetimeSeconds,
+        double CommitmentTime,
+        int32& OutReservationId);
+
+    bool ApplyOrdinaryDisruptionAtTime(
+        float Amount,
+        double ImpactTime);
+
+    bool bDebugClockEnabled = false;
+    double DebugClockTime = 0.0;
 
 };
