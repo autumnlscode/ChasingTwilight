@@ -158,7 +158,7 @@ void ACT_PlayerController::RemoveInputLayer(ECTInputLayer Layer)
 	UEnhancedInputLocalPlayerSubsystem* InputSubsystem =
 		LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
 
-	if (ActiveInputLayers.Contains(Layer))
+	if (!ActiveInputLayers.Contains(Layer))
 	{
 		return;
 	}
