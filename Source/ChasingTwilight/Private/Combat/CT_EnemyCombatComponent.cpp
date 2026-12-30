@@ -21,6 +21,7 @@ void UCT_EnemyCombatComponent::SetCombatTarget(AActor* NewTarget)
 {
     StopAttacking();
     StopPursuit();
+    ResetAttackState();
 
     if (!IsValid(NewTarget) || NewTarget == GetOwner())
     {
@@ -32,13 +33,15 @@ void UCT_EnemyCombatComponent::SetCombatTarget(AActor* NewTarget)
 
     if (UWorld* World = GetWorld())
     {
+
         World->GetTimerManager().SetTimer(
             AttackTimerHandle,
             this,
             &UCT_EnemyCombatComponent::TryAttack,
-            FMath::Max(0.01f, AttackCooldown),
+            0.05f,
             true
         );
+
 
         LastPursuitUpdateTime = World->GetTimeSeconds();
 
@@ -59,15 +62,23 @@ void UCT_EnemyCombatComponent::ClearCombatTarget()
 {
     StopAttacking();
     StopPursuit();
+    ResetAttackState();
     CombatTarget = nullptr;
 }
 
 
+
 void UCT_EnemyCombatComponent::TryAttack()
 {
-    AActor* Owner = GetOwner();
+    if (AttackPhase != ECT_EnemyAttackPhase::Ready)
+    {
+        return;
+    }
 
-    if (!IsValid(Owner) || !IsValid(CombatTarget))
+    AActor* Owner = GetOwner();
+    AActor* Target = CombatTarget.Get();
+
+    if (!IsValid(Owner) || !IsValid(Target))
     {
         ClearCombatTarget();
         return;
@@ -83,36 +94,30 @@ void UCT_EnemyCombatComponent::TryAttack()
         }
     }
 
-
-    const float DistanceToTarget = FVector::Dist2D(
-        Owner->GetActorLocation(),
-        CombatTarget->GetActorLocation()
-    );
-
-    if (DistanceToTarget > AttackRange)
-    {
-        return;
-    }
-
-
-    if (!CombatTarget->GetClass()->ImplementsInterface(
+    if (!Target->GetClass()->ImplementsInterface(
         UCT_CombatTargetInterface::StaticClass()))
     {
         return;
     }
 
-    if (!ICT_CombatTargetInterface::Execute_CanReceiveCombatHit(
-        CombatTarget))
+    if (!ICT_CombatTargetInterface::Execute_CanReceiveCombatHit(Target))
     {
         return;
     }
 
-    ICT_CombatTargetInterface::Execute_RegisterCombatHit(
-        CombatTarget,
-        Owner,
-        AttackDamage
+    const float Distance = FVector::Dist2D(
+        Owner->GetActorLocation(),
+        Target->GetActorLocation()
     );
+
+    if (Distance > AttackRange)
+    {
+        return;
+    }
+
+    BeginAttackWindup();
 }
+
 
 void UCT_EnemyCombatComponent::StopAttacking()
 {
@@ -184,13 +189,6 @@ void UCT_EnemyCombatComponent::UpdatePursuit()
             return;
         }
     }
-
-    const FVector OwnerLocation = Owner->GetActorLocation();
-    const FVector TargetLocation = CombatTarget->GetActorLocation();
-
-    FVector Direction = TargetLocation - OwnerLocation;
-    Direction.Z = 0.0f;
-
     const double CurrentTime = GetWorld()->GetTimeSeconds();
 
     const float DeltaTime = static_cast<float>(
@@ -198,6 +196,19 @@ void UCT_EnemyCombatComponent::UpdatePursuit()
         );
 
     LastPursuitUpdateTime = CurrentTime;
+
+    if (AttackPhase == ECT_EnemyAttackPhase::Windup ||
+        AttackPhase == ECT_EnemyAttackPhase::Recovery)
+    {
+        return;
+    }
+
+    const FVector OwnerLocation = Owner->GetActorLocation();
+    const FVector TargetLocation = CombatTarget->GetActorLocation();
+
+    FVector Direction = TargetLocation - OwnerLocation;
+    Direction.Z = 0.0f;
+   
 
     const float Distance = Direction.Size();
 
@@ -280,3 +291,152 @@ void UCT_EnemyCombatComponent::HandleDetectionEndOverlap(
         ClearCombatTarget();
     }
 }
+
+void UCT_EnemyCombatComponent::BeginAttackWindup()
+{
+    AActor* Owner = GetOwner();
+    AActor* Target = CombatTarget.Get();
+
+    if (!IsValid(Owner) || !IsValid(Target))
+    {
+        return;
+    }
+
+    AttackPhase = ECT_EnemyAttackPhase::Windup;
+    LockedStrikeLocation = Target->GetActorLocation();
+
+
+    OnAttackWindupStarted.Broadcast(
+        LockedStrikeLocation,
+        WindupDuration
+    );
+
+
+
+    if (UWorld* World = GetWorld())
+    {
+        World->GetTimerManager().SetTimer(
+            AttackPhaseTimerHandle,
+            this,
+            &UCT_EnemyCombatComponent::ExecuteCommittedStrike,
+            FMath::Max(0.01f, WindupDuration),
+            false
+        );
+    }
+}
+
+void UCT_EnemyCombatComponent::ExecuteCommittedStrike()
+{
+    if (AttackPhase != ECT_EnemyAttackPhase::Windup)
+    {
+        return;
+    }
+
+    AActor* Owner = GetOwner();
+    AActor* Target = CombatTarget.Get();
+
+    if (!IsValid(Owner))
+    {
+        ResetAttackState();
+        return;
+    }
+
+    if (const UCT_HealthComponent* Health =
+        Owner->FindComponentByClass<UCT_HealthComponent>())
+    {
+        if (Health->IsDefeated())
+        {
+            ClearCombatTarget();
+            return;
+        }
+    }
+
+
+    if (IsValid(Target) &&
+        Target->GetClass()->ImplementsInterface(
+            UCT_CombatTargetInterface::StaticClass()) &&
+        ICT_CombatTargetInterface::Execute_CanReceiveCombatHit(Target))
+
+        OnAttackStrike.Broadcast(LockedStrikeLocation);
+
+    {
+        const float DistanceFromStrike = FVector::Dist2D(
+            Target->GetActorLocation(),
+            LockedStrikeLocation
+        );
+
+        if (DistanceFromStrike <= StrikeRadius)
+        {
+            ICT_CombatTargetInterface::Execute_RegisterCombatHit(
+                Target,
+                Owner,
+                AttackDamage
+            );
+        }
+    }
+
+    AttackPhase = ECT_EnemyAttackPhase::Recovery;
+
+    if (UWorld* World = GetWorld())
+    {
+        World->GetTimerManager().SetTimer(
+            AttackPhaseTimerHandle,
+            this,
+            &UCT_EnemyCombatComponent::FinishAttackRecovery,
+            FMath::Max(0.01f, RecoveryDuration),
+            false
+        );
+    }
+}
+
+void UCT_EnemyCombatComponent::FinishAttackRecovery()
+{
+    if (AttackPhase != ECT_EnemyAttackPhase::Recovery)
+    {
+        return;
+    }
+
+    AttackPhase = ECT_EnemyAttackPhase::Cooldown;
+
+    if (UWorld* World = GetWorld())
+    {
+        World->GetTimerManager().SetTimer(
+            AttackPhaseTimerHandle,
+            this,
+            &UCT_EnemyCombatComponent::FinishAttackCooldown,
+            FMath::Max(0.01f, AttackCooldown),
+            false
+        );
+    }
+}
+
+void UCT_EnemyCombatComponent::FinishAttackCooldown()
+{
+    if (AttackPhase != ECT_EnemyAttackPhase::Cooldown)
+    {
+        return;
+    }
+
+    AttackPhase = ECT_EnemyAttackPhase::Ready;
+}
+
+
+void UCT_EnemyCombatComponent::ResetAttackState()
+{
+    const bool bWasWindingUp =
+        AttackPhase == ECT_EnemyAttackPhase::Windup;
+
+    if (UWorld* World = GetWorld())
+    {
+        World->GetTimerManager().ClearTimer(AttackPhaseTimerHandle);
+    }
+
+    AttackPhase = ECT_EnemyAttackPhase::Ready;
+    LockedStrikeLocation = FVector::ZeroVector;
+
+    if (bWasWindingUp)
+    {
+        OnAttackCancelled.Broadcast();
+    }
+}
+
