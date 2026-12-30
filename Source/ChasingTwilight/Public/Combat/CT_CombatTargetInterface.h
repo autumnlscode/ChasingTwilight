@@ -20,4 +20,7 @@ class CHASINGTWILIGHT_API ICT_CombatTargetInterface
 public:
     UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Combat")
     void RegisterCombatHit(AActor* Attacker, float DamageAmount);
+
+    UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Combat")
+    bool CanReceiveCombatHit() const;
 };
